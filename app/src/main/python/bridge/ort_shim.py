@@ -104,7 +104,7 @@ def _read_output_tensor(bridge, meta_obj) -> np.ndarray:
             raise RuntimeError("Unexpected empty chunk from OrtBridge.readRunOutputChunk")
         output_buf[offset : offset + len(chunk_view)] = chunk_view
         offset += len(chunk_view)
-    return np.frombuffer(output_buf, dtype=target_dtype).reshape(shape).copy()
+    return np.frombuffer(output_buf, dtype=target_dtype).reshape(shape)
 
 
 class InferenceSession:

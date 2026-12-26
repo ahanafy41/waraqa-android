@@ -30,9 +30,7 @@ def _outward_normals(points: list[list[float]]) -> list[tuple[float, float]] | N
     return None if perimeter <= MIN_PERIMETER else normals
 
 
-def _miter_vertex(
-    vertex: list[float], prev_n: tuple[float, float], curr_n: tuple[float, float], delta: float
-) -> list[float]:
+def _miter_vertex(vertex: list[float], prev_n: tuple[float, float], curr_n: tuple[float, float], delta: float) -> list[float]:
     denom = 1.0 + prev_n[0] * curr_n[0] + prev_n[1] * curr_n[1]
     if denom <= MIN_MITER_DENOM:
         return [vertex[0] + delta * curr_n[0], vertex[1] + delta * curr_n[1]]
@@ -40,30 +38,33 @@ def _miter_vertex(
     return [vertex[0] + (prev_n[0] + curr_n[0]) * scale, vertex[1] + (prev_n[1] + curr_n[1]) * scale]
 
 
-def _round_corner(
-    vertex: list[float], prev_n: tuple[float, float], curr_n: tuple[float, float], delta: float
-) -> list[list[float]]:
+def _dedupe_vertices(points: list[list[float]]) -> list[list[float]]:
+    unique: list[list[float]] = []
+    for pt in points:
+        if not unique or math.hypot(pt[0] - unique[-1][0], pt[1] - unique[-1][1]) > MIN_EDGE_LEN:
+            unique.append(pt)
+    if len(unique) > 1 and math.hypot(unique[0][0] - unique[-1][0], unique[0][1] - unique[-1][1]) <= MIN_EDGE_LEN:
+        unique.pop()
+    return unique
+
+
+def _round_corner(vertex: list[float], prev_n: tuple[float, float], curr_n: tuple[float, float], delta: float) -> list[list[float]]:
     start_ang = math.atan2(prev_n[1], prev_n[0])
     sweep = (math.atan2(curr_n[1], curr_n[0]) - start_ang) % TWO_PI
     if sweep <= MIN_PERIMETER or sweep >= math.pi:
         return [_miter_vertex(vertex, prev_n, curr_n, delta)]
-    return [
-        [
-            vertex[0] + delta * math.cos(start_ang + sweep * (step / ARC_STEPS)),
-            vertex[1] + delta * math.sin(start_ang + sweep * (step / ARC_STEPS)),
-        ]
-        for step in range(ARC_STEPS + 1)
-    ]
+    return [[vertex[0] + delta * math.cos(start_ang + sweep * (s / ARC_STEPS)), vertex[1] + delta * math.sin(start_ang + sweep * (s / ARC_STEPS))] for s in range(ARC_STEPS + 1)]
 
 
 def _offset_polygon(raw_path, delta: float, join_type: int) -> list[list[float]]:
     points = [[float(pt[0]), float(pt[1])] for pt in raw_path]
-    if len(points) < 3 or delta == 0.0:
+    clean = _dedupe_vertices(points)
+    if len(clean) < 3 or delta == 0.0:
         return points
-    area_twice = _signed_area_twice(points)
+    area_twice = _signed_area_twice(clean)
     if abs(area_twice) <= MIN_AREA_TWICE:
         return points
-    ccw_points = list(reversed(points)) if area_twice < 0.0 else points
+    ccw_points = list(reversed(clean)) if area_twice < 0.0 else clean
     normals = _outward_normals(ccw_points)
     if normals is None:
         return points
@@ -78,7 +79,8 @@ def _offset_polygon(raw_path, delta: float, join_type: int) -> list[list[float]]
 
 
 class PyclipperOffset:
-    def __init__(self) -> None:
+    def __init__(self, miter_limit: float = 2.0, arc_tolerance: float = 0.25) -> None:
+        self.miter_limit, self.arc_tolerance = float(miter_limit), float(arc_tolerance)
         self._entries: list[tuple[list[list[float]], int]] = []
     def AddPath(self, path, join_type: int = JT_ROUND, end_type: int = ET_CLOSEDPOLYGON) -> None:
         self._entries.append(([[float(pt[0]), float(pt[1])] for pt in path], join_type))

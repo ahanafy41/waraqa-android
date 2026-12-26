@@ -16,6 +16,8 @@ if str(PYTHON_SRC) not in sys.path:
 from bridge import ort_shim, shim_loader  # noqa: E402
 
 MAX_CHUNK_BYTES = 524288
+SHIM_KEYS = ("onnxruntime", "pyclipper", "pypdfium2", "pypdfium2.raw", "pikepdf")
+_MISSING = object()
 
 
 class _GetterMeta:
@@ -73,11 +75,22 @@ class _FakeOrtBridge:
 
 class OrtShimAndLoaderTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._saved_path = list(sys.path)
+        self._saved_mods = {key: sys.modules.get(key, _MISSING) for key in SHIM_KEYS}
+        self._saved_bridge = (ort_shim._ort_bridge, ort_shim._layout_model_path, shim_loader._initialized)
         self.bridge = _FakeOrtBridge()
         shim_loader.init(self.bridge, layout_model_path="/models/v1/layout.onnx")
+    def tearDown(self) -> None:
+        sys.path[:] = self._saved_path
+        for key, prev in self._saved_mods.items():
+            if prev is _MISSING:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = prev
+        ort_shim._ort_bridge, ort_shim._layout_model_path, shim_loader._initialized = self._saved_bridge
     def test_shim_loader_registers_modules_and_pdf_stubs(self) -> None:
         self.assertTrue(shim_loader.is_initialized() and sys.path[0].endswith("vendor"))
-        for mod_name in ("onnxruntime", "pyclipper", "pypdfium2", "pypdfium2.raw", "pikepdf"):
+        for mod_name in SHIM_KEYS:
             self.assertIn(mod_name, sys.modules)
         import pikepdf
         from pikepdf import Array, ContentStreamInstruction, Dictionary, Name, Operator, Stream
@@ -89,7 +102,7 @@ class OrtShimAndLoaderTests(unittest.TestCase):
         session = ort_shim.InferenceSession("/models/v1/v1.onnx")
         big_tensor = np.arange(3 * 350 * 350, dtype=np.float32).reshape(1, 3, 350, 350)
         outputs = session.run(None, {"image": big_tensor})
-        self.assertTrue(np.array_equal(outputs[0], big_tensor))
+        self.assertTrue(outputs[0].flags.writeable and np.array_equal(outputs[0], big_tensor))
         self.assertGreater(len(self.bridge.write_sizes), 2)
         self.assertTrue(all(size <= MAX_CHUNK_BYTES for size in self.bridge.write_sizes + self.bridge.read_sizes))
         self.bridge.fail_execute = True

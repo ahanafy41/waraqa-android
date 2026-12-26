@@ -107,6 +107,18 @@ class ClipperShimTests(unittest.TestCase):
             self.assertEqual((len(result), len(result[0])), (1, 4))
         self.assertEqual(clipper_shim.PyclipperOffset().Execute(5.0), [])
 
+    def test_duplicate_vertex_and_ctor_kwargs(self) -> None:
+        clean = _rotated_rect(200.0, 150.0, 140.0, 24.0, 35.0)
+        dup_mid = [clean[0], clean[1], clean[1], clean[2], clean[3]]
+        dup_wrap = clean + [clean[0]]
+        base_off = clipper_shim.PyclipperOffset(miter_limit=2.0, arc_tolerance=0.25)
+        base_off.AddPath(clean, clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
+        base_poly = base_off.Execute(12.0)[0]
+        for poly in (dup_mid, dup_wrap):
+            dup_off = clipper_shim.PyclipperOffset(2.0, 0.25)
+            dup_off.AddPath(poly, clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
+            self.assertGreaterEqual(_convex_iou(dup_off.Execute(12.0)[0], base_poly), 0.9999)
+
     @unittest.skipUnless(HAS_REAL_PYCLIPPER, "pyclipper not installed locally")
     def test_live_pyclipper_parity(self) -> None:
         dist = (180.0 * 26.0) * 1.5 / (2.0 * (180.0 + 26.0))
