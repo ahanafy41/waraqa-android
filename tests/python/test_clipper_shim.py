@@ -114,6 +114,9 @@ class ClipperShimTests(unittest.TestCase):
             self.assertGreaterEqual(_polygon_iou(shim_poly, real_poly), 0.97)
             s_xs, s_ys = [p[0] for p in shim_poly], [p[1] for p in shim_poly]
             r_xs, r_ys = [p[0] for p in real_poly], [p[1] for p in real_poly]
-            s_box = [[min(s_xs), min(s_ys)], [max(s_xs), min(s_ys)], [max(s_xs), max(s_ys)], [min(s_xs), max(s_ys)]]
-            r_box = [[min(r_xs), min(r_ys)], [max(r_xs), min(r_ys)], [max(r_xs), max(r_ys)], [min(r_xs), max(r_ys)]]
-            self.assertGreaterEqual(_polygon_iou(s_box, r_box), MIN_IOU)
+            sx0, sy0, sx1, sy1 = min(s_xs), min(s_ys), max(s_xs), max(s_ys)
+            rx0, ry0, rx1, ry1 = min(r_xs), min(r_ys), max(r_xs), max(r_ys)
+            iw, ih = max(0.0, min(sx1, rx1) - max(sx0, rx0)), max(0.0, min(sy1, ry1) - max(sy0, ry0))
+            inter = iw * ih
+            union = (sx1 - sx0) * (sy1 - sy0) + (rx1 - rx0) * (ry1 - ry0) - inter
+            self.assertGreaterEqual(inter / union, 0.975)
