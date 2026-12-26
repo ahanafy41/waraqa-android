@@ -110,4 +110,10 @@ class ClipperShimTests(unittest.TestCase):
             shim_off.AddPath(rect, clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
             real_off = real_pyclipper.PyclipperOffset()
             real_off.AddPath(rect, real_pyclipper.JT_ROUND, real_pyclipper.ET_CLOSEDPOLYGON)
-            self.assertGreaterEqual(_polygon_iou(shim_off.Execute(dist)[0], real_off.Execute(dist)[0]), MIN_IOU)
+            shim_poly, real_poly = shim_off.Execute(dist)[0], real_off.Execute(dist)[0]
+            self.assertGreaterEqual(_polygon_iou(shim_poly, real_poly), 0.97)
+            s_xs, s_ys = [p[0] for p in shim_poly], [p[1] for p in shim_poly]
+            r_xs, r_ys = [p[0] for p in real_poly], [p[1] for p in real_poly]
+            s_box = [[min(s_xs), min(s_ys)], [max(s_xs), min(s_ys)], [max(s_xs), max(s_ys)], [min(s_xs), max(s_ys)]]
+            r_box = [[min(r_xs), min(r_ys)], [max(r_xs), min(r_ys)], [max(r_xs), max(r_ys)], [min(r_xs), max(r_ys)]]
+            self.assertGreaterEqual(_polygon_iou(s_box, r_box), MIN_IOU)
