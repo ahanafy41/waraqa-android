@@ -1,0 +1,69 @@
+{
+  "hf_commit": "e4832897906b6de6fdbe4245653031ddc70ede33",
+  "base_url_template": "https://huggingface.co/ieasybooks-org/waraqa/resolve/{commit}/{path}",
+  "models": [
+    {
+      "id": "v1",
+      "roleLabelAr": "نموذج القراءة الرئيسي (FP16)",
+      "hfRelativePath": "models/v1.onnx",
+      "localFileName": "v1.onnx",
+      "sizeBytes": 24262301,
+      "mandatory": true,
+      "sha256": "4b365feb518204c465543c94174d839234c07d3f00444d1ed9b7d963ee3b65d5"
+    },
+    {
+      "id": "v1-int8",
+      "roleLabelAr": "نموذج القراءة السريع (INT8)",
+      "hfRelativePath": "models/v1-int8.onnx",
+      "localFileName": "v1-int8.onnx",
+      "sizeBytes": 14430201,
+      "mandatory": false,
+      "sha256": "37acb6288f5d557b0dbf16cbd864baa7aedd6cd10e630fbf8f4f2b5ce5b9f8a6"
+    },
+    {
+      "id": "lines",
+      "roleLabelAr": "نموذج كشف السطور",
+      "hfRelativePath": "book/lines.onnx",
+      "localFileName": "lines.onnx",
+      "sizeBytes": 4826590,
+      "mandatory": true,
+      "sha256": "6e58ad7b36ebe196f8dfabc26bb5a47e2dde247d8aba0c084149a00ef67af85e"
+    },
+    {
+      "id": "layout",
+      "roleLabelAr": "نموذج تخطيط الكتب التراثية",
+      "hfRelativePath": "book/layout.onnx",
+      "localFileName": "layout.onnx",
+      "sizeBytes": 171773250,
+      "mandatory": false,
+      "sha256": "5ce841cb310364d095f77e3093f5c105f87ee31292b3699cc8827713740b399e"
+    },
+    {
+      "id": "tables",
+      "roleLabelAr": "نموذج الجداول",
+      "hfRelativePath": "book/tables.onnx",
+      "localFileName": "tables.onnx",
+      "sizeBytes": 7758305,
+      "mandatory": false,
+      "sha256": "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b"
+    },
+    {
+      "id": "couplets",
+      "roleLabelAr": "نموذج أبيات الشعر",
+      "hfRelativePath": "book/couplets.onnx",
+      "localFileName": "couplets.onnx",
+      "sizeBytes": 7651657,
+      "mandatory": false,
+      "sha256": "dde9a28ca81d40702cce02293f76321425727a976eb74cddb74b15693f649139"
+    },
+    {
+      "id": "english",
+      "roleLabelAr": "نموذج النصوص الإنجليزية",
+      "hfRelativePath": "book/english.onnx",
+      "localFileName": "english.onnx",
+      "sizeBytes": 7851242,
+      "mandatory": false,
+      "sha256": "4fe33db7096d5f684c4432f857f395c82a6cdfae783bee493aff207ee1e888fb"
+    }
+  ]
+}

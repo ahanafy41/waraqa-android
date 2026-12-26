@@ -1,0 +1,86 @@
+name: Weekly Upstream Sync Check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Query and validate upstream code and model revisions
+        id: upstream
+        run: |
+          set -euo pipefail
+          PINNED_CODE="$(sed -n 's/^PINNED_COMMIT="\?\([0-9a-f]\{40\}\)"\?/\1/p' scripts/sync_vendor_waraqa.sh)"
+          LATEST_CODE="$(curl -fsSL https://api.github.com/repos/ieasybooks/waraqa/commits/main | jq -r '.sha')"
+          PINNED_HF="$(jq -r '.hf_commit // empty' app/src/main/assets/model_manifest.json 2>/dev/null || true)"
+          LATEST_HF="$(curl -fsSL https://huggingface.co/api/models/ieasybooks-org/waraqa/revision/main | jq -r '.sha')"
+          if [[ ! "${LATEST_CODE}" =~ ^[0-9a-f]{40}$ ]] || [[ ! "${LATEST_HF}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: Invalid upstream SHA format (code=${LATEST_CODE}, hf=${LATEST_HF})" >&2
+            exit 1
+          fi
+          echo "latest_code=${LATEST_CODE}" >> "$GITHUB_OUTPUT"
+          echo "latest_hf=${LATEST_HF}" >> "$GITHUB_OUTPUT"
+          if [ "${PINNED_CODE}" != "${LATEST_CODE}" ] || { [ -n "${PINNED_HF}" ] && [ "${PINNED_HF}" != "${LATEST_HF}" ]; }; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.upstream.outputs.changed == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        if: steps.upstream.outputs.changed == 'true'
+        with:
+          python-version: "3.10"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.upstream.outputs.changed == 'true'
+        with:
+          gradle-version: 8.11.1
+
+      - name: Test updated upstream commit and open draft PR
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LATEST_CODE: ${{ steps.upstream.outputs.latest_code }}
+          LATEST_HF: ${{ steps.upstream.outputs.latest_hf }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${LATEST_CODE:0:7}"
+          BRANCH="chore/upstream-sync-${SHORT_SHA}"
+          if [ -n "$(git ls-remote --heads origin "${BRANCH}")" ]; then
+            echo "Sync branch ${BRANCH} already exists; skipping duplicate PR."
+            exit 0
+          fi
+          sed -i "s/^PINNED_COMMIT=\"\?[0-9a-f]\{40\}\"\?/PINNED_COMMIT=${LATEST_CODE}/" scripts/sync_vendor_waraqa.sh
+          # Linux x86_64 CI uses opencv-python-headless==4.10.0.84 (cp310 wheel); Android Chaquopy uses 4.5.1.48.
+          pip install \
+            pytest==8.3.4 numpy==1.26.2 opencv-python-headless==4.10.0.84 \
+            pillow==11.0.0 lxml==5.3.0 fonttools==4.55.3 pyclipper==1.3.0.post6 pypdf==5.1.0
+          bash scripts/sync_vendor_waraqa.sh
+          pytest -q tests/python
+          gradle testDebugUnitTest
+          if git diff --quiet; then
+            echo "No tracked code pin diff to commit (HF-only change detected; refresh model_manifest.json manually)."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${BRANCH}"
+          git add scripts/sync_vendor_waraqa.sh
+          git commit -m "chore(upstream): test waraqa ${SHORT_SHA} sync"
+          git push -u origin "${BRANCH}"
+          gh pr create --draft --base main --head "${BRANCH}" \
+            --title "chore(upstream): sync waraqa ${SHORT_SHA}" \
+            --body "Detected upstream update: code=${LATEST_CODE}, hf_models=${LATEST_HF}. Automated pytest + Gradle unit tests passed."

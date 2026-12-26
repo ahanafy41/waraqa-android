@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Restrict read-only FileProvider grants strictly to filesDir/exports/ (including updates/). -->
+    <files-path
+        name="exports"
+        path="exports/" />
+</paths>
