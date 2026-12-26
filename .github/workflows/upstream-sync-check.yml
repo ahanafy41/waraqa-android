@@ -1,0 +1,79 @@
+name: Weekly Upstream Sync Check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Query upstream code and model revisions
+        id: upstream
+        run: |
+          set -euo pipefail
+          PINNED_CODE="$(sed -n 's/^PINNED_COMMIT="\?\([0-9a-f]\{40\}\)"\?/\1/p' scripts/sync_vendor_waraqa.sh)"
+          LATEST_CODE="$(curl -fsSL https://api.github.com/repos/ieasybooks/waraqa/commits/main | jq -r '.sha')"
+          PINNED_HF="$(sed -n 's/.*HF_COMMIT = "\([0-9a-f]\{40\}\)".*/\1/p' app/src/main/java/io/github/ahanafy41/waraqa/model/ModelManifest.kt 2>/dev/null || true)"
+          LATEST_HF="$(curl -fsSL https://huggingface.co/api/models/ieasybooks-org/waraqa/revision/main | jq -r '.sha')"
+          echo "pinned_code=${PINNED_CODE}" >> "$GITHUB_OUTPUT"
+          echo "latest_code=${LATEST_CODE}" >> "$GITHUB_OUTPUT"
+          echo "pinned_hf=${PINNED_HF}" >> "$GITHUB_OUTPUT"
+          echo "latest_hf=${LATEST_HF}" >> "$GITHUB_OUTPUT"
+          if [ "${PINNED_CODE}" != "${LATEST_CODE}" ] || { [ -n "${PINNED_HF}" ] && [ "${PINNED_HF}" != "${LATEST_HF}" ]; }; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 17, Python 3.10, and Gradle 8.11.1
+        if: steps.upstream.outputs.changed == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python 3.10
+        if: steps.upstream.outputs.changed == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Set up Gradle 8.11.1
+        if: steps.upstream.outputs.changed == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Test updated upstream commit and open draft PR
+        if: steps.upstream.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LATEST_CODE: ${{ steps.upstream.outputs.latest_code }}
+          LATEST_HF: ${{ steps.upstream.outputs.latest_hf }}
+        run: |
+          set -euo pipefail
+          sed -i "s/^PINNED_COMMIT=\"\?[0-9a-f]\{40\}\"\?/PINNED_COMMIT=${LATEST_CODE}/" scripts/sync_vendor_waraqa.sh
+          pip install pytest numpy==1.26.2 opencv-python-headless==4.10.0.84 pillow==10.3.0 lxml==5.2.1 fonttools==4.55.3 pyclipper pypdf
+          bash scripts/sync_vendor_waraqa.sh
+          pytest -q tests/python
+          gradle testDebugUnitTest
+          SHORT_SHA="${LATEST_CODE:0:7}"
+          BRANCH="chore/upstream-sync-${SHORT_SHA}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${BRANCH}"
+          git add scripts/sync_vendor_waraqa.sh
+          git commit -m "chore(upstream): test waraqa ${SHORT_SHA} sync"
+          git push -u origin "${BRANCH}"
+          gh pr create --draft --base main --head "${BRANCH}" \
+            --title "chore(upstream): sync waraqa ${SHORT_SHA}" \
+            --body "Detected upstream update: code=${LATEST_CODE}, hf_models=${LATEST_HF}. Automated pytest + Gradle unit tests passed."

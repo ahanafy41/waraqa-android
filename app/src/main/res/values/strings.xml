@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ورقة — Waraqa Reader</string>
+
+    <!-- Bottom navigation tabs -->
+    <string name="tab_library">المكتبة والقارئ</string>
+    <string name="tab_quick_image">قراءة صورة</string>
+    <string name="tab_settings">الإعدادات والنماذج</string>
+
+    <!-- Settings 5 semantic sections -->
+    <string name="settings_section_models">إدارة النماذج</string>
+    <string name="settings_section_engine">إعدادات المحرك والذاكرة</string>
+    <string name="settings_section_reader">إعدادات القراءة والوصول الشامل</string>
+    <string name="settings_section_export">إعدادات التصدير وقراءة الصور</string>
+    <string name="settings_section_updates">التحديثات وحول التطبيق</string>
+
+    <!-- Library and reader labels -->
+    <string name="action_add_book">إضافة كتاب</string>
+    <string name="action_resume">استئناف</string>
+    <string name="action_stop">إيقاف</string>
+    <string name="action_open_reader">فتح القارئ</string>
+    <string name="action_export">تصدير</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_copy_line">نسخ السطر</string>
+    <string name="action_copy_page">نسخ الصفحة</string>
+    <string name="action_prev_page">الصفحة السابقة</string>
+    <string name="action_next_page">الصفحة التالية</string>
+    <string name="action_jump_page">الانتقال إلى صفحة</string>
+    <string name="action_next_heading">العنوان التالي</string>
+    <string name="action_next_footnote">الهامش التالي</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_cancel">إلغاء</string>
+
+    <!-- Model manager & updates -->
+    <string name="action_download_all_models">تحميل جميع النماذج</string>
+    <string name="action_check_updates">التحقق من التحديثات الآن</string>
+    <string name="action_install_update">تثبيت التحديث</string>
+    <string name="models_setup_required">يلزم تحميل نموذج القراءة ونموذج كشف السطور أولاً للعمل دون إنترنت.</string>
+
+    <!-- Foreground notification -->
+    <string name="notif_channel_ocr_name">معالجة الكتب في الخلفية</string>
+    <string name="notif_channel_ocr_desc">إشعارات تقدم تحويل الكتب العربية دون إنترنت</string>
+    <string name="notif_progress_format">صفحة %1$d من %2$d</string>
+    <string name="notif_paused_resume">توقف مؤقت — اضغط استئناف</string>
+    <string name="notif_completed">اكتملت معالجة الكتاب</string>
+    <string name="status_waiting_current_page">في انتظار انتهاء الصفحة الحالية...</string>
+
+    <!-- Arabic semantic block roles -->
+    <string name="role_heading">عنوان</string>
+    <string name="role_core">متن</string>
+    <string name="role_commentary">شرح</string>
+    <string name="role_footnote">هامش</string>
+    <string name="role_marginalia">حاشية</string>
+    <string name="role_couplet">بيت شعر</string>
+    <string name="role_table">جدول</string>
+    <string name="role_caption">تعليق</string>
+    <string name="role_code">كود</string>
+
+    <!-- Memory policy options -->
+    <string name="memory_policy_auto">تلقائي حسب ذاكرة الجهاز</string>
+    <string name="memory_policy_always_evict">توفير ذاكرة دائم</string>
+    <string name="memory_policy_keep_resident">إبقاء النماذج في الرام</string>
+
+    <!-- Error templates -->
+    <string name="error_generic">حدث خطأ غير متوقع: %1$s</string>
+    <string name="error_storage_full">المساحة التخزينية غير كافية لإكمال العملية.</string>
+    <string name="error_permission_revoked">انتهت صلاحية الوصول للملف. يرجى اختياره مجدداً.</string>
+    <string name="error_checksum_mismatch">فشل التحقق من بصمة الملف SHA-256 وتم حذف الملف التالف.</string>
+    <string name="error_network_unavailable">تعذر الاتصال بالشبكة. تحقق من الاتصال وحاول مجدداً.</string>
+</resources>
