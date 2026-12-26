@@ -18,6 +18,9 @@ import io.github.ahanafy41.waraqa.update.InAppUpdateChecker
 import io.github.ahanafy41.waraqa.update.InAppUpdateInstaller
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class WaraqaApplication : Application(), OcrServiceDependencies {
     override val bookStore: BookStore by lazy { BookStore(filesDir) }
@@ -57,7 +60,7 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
         memoryGuard.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             ortBridge.releaseLayoutSession()
-            runCatching { pythonEngineClient.clearModelCache() }
+            CoroutineScope(Dispatchers.Default).launch { runCatching { pythonEngineClient.clearModelCache() } }
         }
     }
 

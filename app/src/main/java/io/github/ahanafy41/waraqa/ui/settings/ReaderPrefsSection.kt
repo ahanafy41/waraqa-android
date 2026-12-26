@@ -18,10 +18,10 @@ fun ReaderPrefsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
         SectionHeading(text = "إعدادات القراءة والوصول الشامل")
-        AccessibleCheckboxRow("إخفاء الترويسة وأرقام الصفحات أثناء القراءة", config.hideRunningHeaders) { v -> onUpdateConfig { it.copy(hideRunningHeaders = v) } }
-        AccessibleCheckboxRow("إعلان نوع الكتلة (عنوان، متن، شرح، هامش) عند بدايتها", config.announceBlockRoles) { v -> onUpdateConfig { it.copy(announceBlockRoles = v) } }
-        AccessibleCheckboxRow("التنبيه الصوتي عند اكتمال القراءة أو حدوث خطأ", config.audioCuesEnabled) { v -> onUpdateConfig { it.copy(audioCuesEnabled = v) } }
-        AccessibleCheckboxRow("الاهتزاز الخفيف عند انتهاء التحويل", config.hapticsEnabled) { v -> onUpdateConfig { it.copy(hapticsEnabled = v) } }
-        AccessibleCheckboxRow("إبقاء الشاشة مضاءة أثناء القراءة", config.keepScreenOn) { v -> onUpdateConfig { it.copy(keepScreenOn = v) } }
+        AccessibleCheckboxRow("إخفاء الترويسة وأرقام الصفحات أثناء القراءة", config.hideRunningHeaders, onCheckedChange = { v -> onUpdateConfig { it.copy(hideRunningHeaders = v) } })
+        AccessibleCheckboxRow("إعلان نوع الكتلة (عنوان، متن، شرح، هامش) عند بدايتها", config.announceBlockRoles, onCheckedChange = { v -> onUpdateConfig { it.copy(announceBlockRoles = v) } })
+        AccessibleCheckboxRow("التنبيه الصوتي عند اكتمال القراءة أو حدوث خطأ", config.audioCuesEnabled, onCheckedChange = { v -> onUpdateConfig { it.copy(audioCuesEnabled = v) } })
+        AccessibleCheckboxRow("الاهتزاز الخفيف عند انتهاء التحويل", config.hapticsEnabled, onCheckedChange = { v -> onUpdateConfig { it.copy(hapticsEnabled = v) } })
+        AccessibleCheckboxRow("إبقاء الشاشة مضاءة أثناء القراءة", config.keepScreenOn, onCheckedChange = { v -> onUpdateConfig { it.copy(keepScreenOn = v) } })
     }
 }

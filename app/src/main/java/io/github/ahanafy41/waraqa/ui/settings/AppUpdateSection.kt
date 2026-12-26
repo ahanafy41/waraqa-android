@@ -34,9 +34,9 @@ fun AppUpdateSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.fillMaxWidth()) {
         SectionHeading(text = "التحديثات وحول التطبيق")
-        AccessibleCheckboxRow("فحص التحديثات تلقائياً كل أسبوع (على الواي فاي)", config.autoUpdateCheckEnabled) { enabled ->
+        AccessibleCheckboxRow("فحص التحديثات تلقائياً كل أسبوع (على الواي فاي)", config.autoUpdateCheckEnabled, onCheckedChange = { enabled ->
             onUpdateConfig { it.copy(autoUpdateCheckEnabled = enabled) }
-        }
+        })
         AccessibleButton(
             label = if (isCheckingUpdate) "جارٍ التحقق من التحديثات..." else "التحقق من التحديثات الآن",
             onClick = onCheckUpdates, enabled = !isCheckingUpdate && !isDownloadingUpdate, modifier = Modifier.fillMaxWidth(),
