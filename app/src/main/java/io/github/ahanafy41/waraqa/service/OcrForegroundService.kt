@@ -1,5 +1,6 @@
 package io.github.ahanafy41.waraqa.service
 
+import android.annotation.SuppressLint
 import android.app.*
 import android.content.*
 import android.content.pm.ServiceInfo
@@ -33,6 +34,7 @@ class OcrForegroundService : Service() {
         }
         return START_NOT_STICKY
     }
+    @SuppressLint("NewApi")
     override fun onTimeout(startId: Int, fgsType: Int) {
         timedOut.set(true)
         requestCancellation()
@@ -41,6 +43,7 @@ class OcrForegroundService : Service() {
         mutableProgressFlow.value = paused
         val notice = notificationFactory.buildPausedNotification(paused.bookTitle, paused.currentPage, paused.totalPages)
         notificationFactory.notifySafely(OcrNotificationFactory.RESULT_NOTIFICATION_ID, notice)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -90,8 +93,10 @@ class OcrForegroundService : Service() {
             if (!timedOut.get()) notificationFactory.notifyOutcome(outcome, config)
         } finally {
             releaseWakeLock()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (activeJob === currentCoroutineContext()[Job]) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 

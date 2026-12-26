@@ -83,8 +83,8 @@ chaquopy {
         pip {
             install("opencv-python-headless==4.5.1.48")
             install("numpy==1.26.2")
-            install("pillow==10.3.0")
-            install("lxml==5.2.1")
+            install("pillow==11.0.0")
+            install("lxml==5.3.0")
             install("fonttools==4.55.3")
         }
     }

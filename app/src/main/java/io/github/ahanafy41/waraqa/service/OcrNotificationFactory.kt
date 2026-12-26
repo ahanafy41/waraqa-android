@@ -71,7 +71,7 @@ class OcrNotificationFactory(private val context: Context) {
 
     private fun baseBuilder(title: String, body: String): NotificationCompat.Builder =
         NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_waraqa)
             .setContentTitle(title).setContentText(body).setPriority(NotificationCompat.PRIORITY_LOW)
             .apply { createLaunchPendingIntent()?.let(::setContentIntent) }
 

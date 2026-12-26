@@ -39,7 +39,9 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
                 addJsonObject {
                     put("name", name)
                     putJsonArray("shape") { tensorInfo?.shape?.forEach { add(it) } }
-                    val dtypeLabel = tensorInfo?.type?.let { codec.toDtypeNameOrNull(it) ?: it.name.lowercase() }
+                    val dtypeLabel = tensorInfo?.type?.let { type ->
+                        if (type == OnnxJavaType.FLOAT) "float" else (codec.toDtypeNameOrNull(type) ?: type.name.lowercase())
+                    }
                     put("type", if (dtypeLabel != null) "tensor($dtypeLabel)" else "")
                 }
             }

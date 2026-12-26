@@ -81,7 +81,7 @@ private fun UpdateStatusBlock(
 private fun resolveSigningFingerprint(context: Context): String = runCatching {
     val certBytes = readFirstSignerBytes(context) ?: return@runCatching FINGERPRINT_UNAVAILABLE_AR
     val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-    digest.take(12).joinToString(":") { byte -> String.format(Locale.US, "%02X", byte) }
+    digest.joinToString(":") { byte -> String.format(Locale.US, "%02X", byte) }
 }.getOrDefault(FINGERPRINT_UNAVAILABLE_AR)
 
 private fun readFirstSignerBytes(context: Context): ByteArray? {

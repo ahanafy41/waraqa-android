@@ -17,6 +17,7 @@ sealed class UpdateCheckResult {
         val apkUrl: String,
         val expectedSha256: String,
         val releaseNotes: String,
+        val sizeBytes: Long = 0L,
     ) : UpdateCheckResult()
 
     data class Error(val messageAr: String) : UpdateCheckResult()
@@ -60,6 +61,7 @@ class InAppUpdateChecker(
             apkUrl = apkUrl,
             expectedSha256 = expectedSha256,
             releaseNotes = release.body.orEmpty().trim(),
+            sizeBytes = apkAsset.size,
         )
     }
 
@@ -76,6 +78,7 @@ class InAppUpdateChecker(
         val name: String,
         @SerialName("browser_download_url")
         val downloadUrl: String,
+        val size: Long = 0L,
     )
 
     companion object {

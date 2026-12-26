@@ -25,7 +25,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.ahanafy41.waraqa.models.ModelManifest
-import io.github.ahanafy41.waraqa.ui.components.AudioCuePlayer
 import io.github.ahanafy41.waraqa.ui.library.LibraryTabHost
 import io.github.ahanafy41.waraqa.ui.quick.QuickImageScreen
 import io.github.ahanafy41.waraqa.ui.quick.QuickImageViewModel
@@ -40,7 +39,6 @@ private enum class AppTab(val labelAr: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
-    private lateinit var audioCuePlayer: AudioCuePlayer
     private val selectedTab = mutableStateOf(AppTab.LIBRARY)
     private val pendingSharedImage = mutableStateOf<Uri?>(null)
     private val pendingSharedPdf = mutableStateOf<Uri?>(null)
@@ -50,7 +48,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        audioCuePlayer = AudioCuePlayer(this)
         requestNotificationsIfNeeded()
         val app = application as WaraqaApplication
         if (!ModelManifest.hasMandatoryModels(app.modelsDir)) selectedTab.value = AppTab.SETTINGS
@@ -62,11 +59,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent, application as WaraqaApplication)
-    }
-
-    override fun onDestroy() {
-        if (::audioCuePlayer.isInitialized) audioCuePlayer.release()
-        super.onDestroy()
     }
 
     private fun requestNotificationsIfNeeded() {
@@ -89,7 +81,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun WaraqaAppHost(app: WaraqaApplication) {
         val settingsVm: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory(app, app.settingsStore, app.manifestData, app.modelsDir, app.filesDir, app.memoryGuard, app.updateChecker, app.updateInstaller))
-        val quickVm: QuickImageViewModel = viewModel(factory = QuickImageViewModel.Factory(app.imageInputSource, app.pythonEngineClient, app.settingsStore, app.modelsDir, app.arabicFontPath, app.cacheDir, audioCuePlayer))
+        val quickVm: QuickImageViewModel = viewModel(factory = QuickImageViewModel.Factory(app.imageInputSource, app.pythonEngineClient, app.settingsStore, app.modelsDir, app.arabicFontPath, app.cacheDir, app.audioCuePlayer))
         val settingsState by settingsVm.uiState.collectAsState()
         var activeReaderBookId by remember { mutableStateOf<String?>(null) }
         BackHandler(enabled = activeReaderBookId != null) { activeReaderBookId = null }
@@ -112,7 +104,7 @@ class MainActivity : ComponentActivity() {
 private fun WaraqaBottomBar(currentTab: AppTab, onSelectTab: (AppTab) -> Unit) {
     NavigationBar {
         AppTab.entries.forEach { tab ->
-            NavigationBarItem(selected = currentTab == tab, onClick = { onSelectTab(tab) }, icon = { Icon(tab.icon, contentDescription = tab.labelAr) }, label = { Text(tab.labelAr) })
+            NavigationBarItem(selected = currentTab == tab, onClick = { onSelectTab(tab) }, icon = { Icon(tab.icon, contentDescription = null) }, label = { Text(tab.labelAr) })
         }
     }
 }

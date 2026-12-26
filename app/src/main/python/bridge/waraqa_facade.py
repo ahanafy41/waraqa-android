@@ -20,7 +20,16 @@ class _FacadeError(Exception):
     def __init__(self, error_code: str, message: str) -> None:
         super().__init__(message)
         self.error_code, self.message = error_code, message
+def _close_cached_obj(cached_obj: Any) -> None:
+    target = getattr(cached_obj, "session", cached_obj)
+    if hasattr(target, "close"):
+        target.close()
 def clear_model_cache() -> None:
+    for bundle in _MODEL_CACHE.values():
+        for attr in ("reader", "lines", "layout", "couplets", "english", "tables"):
+            _close_cached_obj(getattr(bundle, attr, None))
+    for reader_obj in _READER_CACHE.values():
+        _close_cached_obj(reader_obj)
     _MODEL_CACHE.clear()
     _READER_CACHE.clear()
 def _validate_path(raw_value: Any, label: str) -> str:
@@ -59,19 +68,27 @@ def _load_safe_image(image_path: str) -> Image.Image:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning, UnidentifiedImageError, OSError, ValueError) as exc:
         raise _FacadeError(ERR_CORRUPT_IMAGE, f"Cannot decode image: {exc}") from exc
+def _resolve_reader_path(config: Mapping[str, Any], models_dir: Path) -> str:
+    if config.get("customModelPath"):
+        return str(config["customModelPath"])
+    preferred = models_dir / config.get("recognizerFile", "v1.onnx")
+    fallback = models_dir / ("v1-int8.onnx" if preferred.name == "v1.onnx" else "v1.onnx")
+    return str(preferred) if preferred.is_file() else (str(fallback) if fallback.is_file() else str(preferred))
 def _assert_models_ready(config: Mapping[str, Any], *, full_page: bool) -> dict[str, str | None]:
     models_dir = Path(config["modelsDir"])
-    reader = str(config.get("customModelPath") or (models_dir / config.get("recognizerFile", "v1.onnx")))
-    lines, couplets, layout = str(models_dir / "lines.onnx"), str(models_dir / "couplets.onnx"), str(config.get("customLayoutPath") or (models_dir / "layout.onnx"))
+    reader = _resolve_reader_path(config, models_dir)
+    lines, couplets = str(models_dir / "lines.onnx"), models_dir / "couplets.onnx"
+    custom_layout = config.get("customLayoutPath")
+    layout_path = Path(custom_layout) if custom_layout else (models_dir / "layout.onnx")
     use_layout, use_couplets = bool(config.get("useLayout", True)), bool(config.get("useCouplets", True))
-    required = [reader] + ([lines] if full_page else []) + ([layout] if full_page and use_layout else []) + ([couplets] if full_page and use_couplets else [])
+    required = [reader] + ([lines] if full_page else []) + ([str(custom_layout)] if full_page and use_layout and custom_layout else [])
     missing = [path for path in required if not Path(path).is_file()]
     if missing:
         raise _FacadeError(ERR_MODEL_MISSING, f"Missing ONNX model file(s): {', '.join(missing)}")
     if not shim_loader.is_initialized():
         raise _FacadeError(ERR_ENGINE_ERROR, "shim_loader.init() must be called before inference.")
     eng, tbl = models_dir / "english.onnx", models_dir / "tables.onnx"
-    return {"reader": reader, "lines": lines if Path(lines).is_file() else None, "layout": layout if use_layout else None, "couplets": couplets if use_couplets else None, "english": None if config.get("noEnglish", False) or not eng.is_file() else str(eng), "tables": str(tbl) if config.get("useTables", True) and tbl.is_file() else None}
+    return {"reader": reader, "lines": lines if Path(lines).is_file() else None, "layout": str(layout_path) if use_layout and layout_path.is_file() else None, "couplets": str(couplets) if use_couplets and couplets.is_file() else None, "english": None if config.get("noEnglish", False) or not eng.is_file() else str(eng), "tables": str(tbl) if config.get("useTables", True) and tbl.is_file() else None}
 
 def _load_full_models(resolved: Mapping[str, str | None]) -> Any:
     cache_key = tuple(resolved.items())

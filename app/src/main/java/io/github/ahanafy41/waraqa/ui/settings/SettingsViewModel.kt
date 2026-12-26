@@ -87,7 +87,7 @@ class SettingsViewModel(
     fun downloadAndInstallUpdate(update: UpdateCheckResult.Available, onInstallIntent: (Intent) -> Unit) {
         mutableUiState.update { it.copy(isDownloadingUpdate = true, statusMessage = "جارٍ تحميل التحديث والتحقق من بصمته...") }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { updateInstaller.buildInstallIntent(appContext, updateInstaller.downloadVerifiedApk(update)) }.onSuccess { installIntent ->
+            runCatching { updateInstaller.buildInstallIntent(appContext, updateInstaller.downloadVerifiedApk(update, update.sizeBytes)) }.onSuccess { installIntent ->
                 mutableUiState.update { it.copy(isDownloadingUpdate = false, statusMessage = "اكتمل التحقق من التحديث؛ جارٍ فتح المثبّت.") }
                 withContext(Dispatchers.Main) { onInstallIntent(installIntent) }
             }.onFailure { err -> mutableUiState.update { it.copy(isDownloadingUpdate = false, statusMessage = err.message ?: "تعذّر تحميل التحديث.") } }

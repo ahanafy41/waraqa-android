@@ -13,6 +13,7 @@ import io.github.ahanafy41.waraqa.service.BookExportCoordinator
 import io.github.ahanafy41.waraqa.service.OcrServiceDependencies
 import io.github.ahanafy41.waraqa.storage.BookStore
 import io.github.ahanafy41.waraqa.storage.SettingsStore
+import io.github.ahanafy41.waraqa.ui.components.AudioCuePlayer
 import io.github.ahanafy41.waraqa.update.InAppUpdateChecker
 import io.github.ahanafy41.waraqa.update.InAppUpdateInstaller
 import java.io.File
@@ -43,6 +44,7 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
     val manifestData: ManifestData by lazy { ModelManifest.load(this) }
     val updateChecker: InAppUpdateChecker by lazy { InAppUpdateChecker() }
     val updateInstaller: InAppUpdateInstaller by lazy { InAppUpdateInstaller(filesDir) }
+    val audioCuePlayer: AudioCuePlayer by lazy { AudioCuePlayer(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -55,14 +57,21 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
         memoryGuard.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             ortBridge.releaseLayoutSession()
+            runCatching { pythonEngineClient.clearModelCache() }
         }
     }
 
     private fun ensureBundledArabicFont(): File {
-        val targetFile = File(File(filesDir, FONTS_DIR).apply { mkdirs() }, ARABIC_FONT_FILE)
+        val fontsDir = File(filesDir, FONTS_DIR).apply { mkdirs() }
+        val targetFile = File(fontsDir, ARABIC_FONT_FILE)
         if (targetFile.isFile && targetFile.length() > 0L) return targetFile
+        val stagingFile = File(fontsDir, "$ARABIC_FONT_FILE.tmp")
         assets.open("$FONTS_DIR/$ARABIC_FONT_FILE").use { source ->
-            FileOutputStream(targetFile).use { sink -> source.copyTo(sink) }
+            FileOutputStream(stagingFile).use { sink -> source.copyTo(sink) }
+        }
+        if (!stagingFile.renameTo(targetFile)) {
+            stagingFile.copyTo(targetFile, overwrite = true)
+            stagingFile.delete()
         }
         return targetFile
     }

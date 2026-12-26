@@ -11,7 +11,7 @@
     public *;
 }
 
--keep class io.github.ahanafy41.waraqa.bridge.PdfPageRenderCallback {
+-keep class io.github.ahanafy41.waraqa.bridge.PageRenderCallback {
     public *;
 }
 
