@@ -26,10 +26,22 @@ class _DisabledPdfSymbol:
         raise PdfError(DISABLED_PDF_MESSAGE)
 
 
+class _PdfNameMeta(type):
+    """Allows top-level pikepdf Name.<Key> attribute access (e.g. Name.Length)."""
+
+    def __getattr__(cls, attr: str) -> str:
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+        return f"/{attr}"
+
+
+class Name(_DisabledPdfSymbol, metaclass=_PdfNameMeta):
+    """Sentinel matching pikepdf.Name."""
+
+
 Array = type("Array", (_DisabledPdfSymbol,), {})
 ContentStreamInstruction = type("ContentStreamInstruction", (_DisabledPdfSymbol,), {})
 Dictionary = type("Dictionary", (_DisabledPdfSymbol,), {})
-Name = type("Name", (_DisabledPdfSymbol,), {})
 Operator = type("Operator", (_DisabledPdfSymbol,), {})
 Stream = type("Stream", (_DisabledPdfSymbol,), {})
 Pdf = type("Pdf", (_DisabledPdfSymbol,), {})

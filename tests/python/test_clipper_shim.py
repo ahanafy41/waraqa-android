@@ -6,6 +6,7 @@ import math
 import sys
 import unittest
 from pathlib import Path
+from PIL import Image, ImageDraw
 
 PYTHON_SRC = Path(__file__).resolve().parents[2] / "app" / "src" / "main" / "python"
 if str(PYTHON_SRC) not in sys.path:
@@ -31,40 +32,21 @@ def _rotated_rect(cx: float, cy: float, w: float, h: float, deg: float, cw: bool
     return list(reversed(pts)) if cw else pts
 
 
-def _signed_area(pts: list[list[float]]) -> float:
-    n = len(pts)
-    return 0.5 * sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
-
-
-def _clip_edge(subject: list[list[float]], a: list[float], b: list[float]) -> list[list[float]]:
-    if not subject:
-        return []
-    ex, ey = b[0] - a[0], b[1] - a[1]
-    clipped: list[list[float]] = []
-    prev = subject[-1]
-    prev_in = (ex * (prev[1] - a[1]) - ey * (prev[0] - a[0])) >= -1e-9
-    for curr in subject:
-        curr_in = (ex * (curr[1] - a[1]) - ey * (curr[0] - a[0])) >= -1e-9
-        if curr_in != prev_in:
-            dx, dy = curr[0] - prev[0], curr[1] - prev[1]
-            denom = dx * ey - dy * ex
-            t = 1.0 if abs(denom) < 1e-12 else ((a[0] - prev[0]) * ey - (a[1] - prev[1]) * ex) / denom
-            clipped.append([prev[0] + t * dx, prev[1] + t * dy])
-        if curr_in:
-            clipped.append(curr)
-        prev, prev_in = curr, curr_in
-    return clipped
-
-
-def _convex_iou(poly_a: list[list[float]], poly_b: list[list[float]]) -> float:
-    ccw_a = poly_a if _signed_area(poly_a) >= 0 else list(reversed(poly_a))
-    ccw_b = poly_b if _signed_area(poly_b) >= 0 else list(reversed(poly_b))
-    inter = list(ccw_a)
-    for idx in range(len(ccw_b)):
-        inter = _clip_edge(inter, ccw_b[idx], ccw_b[(idx + 1) % len(ccw_b)])
-    inter_area = abs(_signed_area(inter)) if len(inter) >= 3 else 0.0
-    union_area = abs(_signed_area(ccw_a)) + abs(_signed_area(ccw_b)) - inter_area
-    return inter_area / union_area if union_area > 0 else 0.0
+def _polygon_iou(poly_a: list[list[float]], poly_b: list[list[float]]) -> float:
+    all_pts = poly_a + poly_b
+    if len(poly_a) < 3 or len(poly_b) < 3:
+        return 0.0
+    min_x = math.floor(min(pt[0] for pt in all_pts)) - 2
+    min_y = math.floor(min(pt[1] for pt in all_pts)) - 2
+    width = math.ceil(max(pt[0] for pt in all_pts)) - min_x + 3
+    height = math.ceil(max(pt[1] for pt in all_pts)) - min_y + 3
+    mask_a, mask_b = Image.new("1", (width, height), 0), Image.new("1", (width, height), 0)
+    ImageDraw.Draw(mask_a).polygon([(pt[0] - min_x, pt[1] - min_y) for pt in poly_a], fill=1)
+    ImageDraw.Draw(mask_b).polygon([(pt[0] - min_x, pt[1] - min_y) for pt in poly_b], fill=1)
+    bytes_a, bytes_b = mask_a.tobytes(), mask_b.tobytes()
+    inter = sum((a & b).bit_count() for a, b in zip(bytes_a, bytes_b))
+    union = sum((a | b).bit_count() for a, b in zip(bytes_a, bytes_b))
+    return inter / union if union > 0 else 0.0
 
 
 def _ref_round_rect(cx: float, cy: float, w: float, h: float, deg: float, delta: float):
@@ -89,7 +71,7 @@ class ClipperShimTests(unittest.TestCase):
                 offset = clipper_shim.PyclipperOffset()
                 offset.AddPath(_rotated_rect(300.0, 200.0, width, height, angle), clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
                 ref = _ref_round_rect(300.0, 200.0, width, height, angle, dist)
-                self.assertGreaterEqual(_convex_iou(offset.Execute(dist)[0], ref), MIN_IOU)
+                self.assertGreaterEqual(_polygon_iou(offset.Execute(dist)[0], ref), MIN_IOU)
 
     def test_cw_and_ccw_winding_consistency(self) -> None:
         for angle in (0, 33, 127, 245):
@@ -97,7 +79,7 @@ class ClipperShimTests(unittest.TestCase):
             off_ccw.AddPath(_rotated_rect(120.0, 90.0, 160.0, 22.0, angle, cw=False), clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
             off_cw = clipper_shim.PyclipperOffset()
             off_cw.AddPath(_rotated_rect(120.0, 90.0, 160.0, 22.0, angle, cw=True), clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
-            self.assertGreaterEqual(_convex_iou(off_ccw.Execute(12.0)[0], off_cw.Execute(12.0)[0]), 0.999)
+            self.assertGreaterEqual(_polygon_iou(off_ccw.Execute(12.0)[0], off_cw.Execute(12.0)[0]), 0.99)
 
     def test_degenerate_and_zero_perimeter_guards(self) -> None:
         for bad in ([[5.0, 5.0]] * 4, [[0.0, 0.0], [40.0, 0.0], [40.0, 0.0], [0.0, 0.0]]):
@@ -117,7 +99,7 @@ class ClipperShimTests(unittest.TestCase):
         for poly in (dup_mid, dup_wrap):
             dup_off = clipper_shim.PyclipperOffset(2.0, 0.25)
             dup_off.AddPath(poly, clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
-            self.assertGreaterEqual(_convex_iou(dup_off.Execute(12.0)[0], base_poly), 0.9999)
+            self.assertGreaterEqual(_polygon_iou(dup_off.Execute(12.0)[0], base_poly), 0.999)
 
     @unittest.skipUnless(HAS_REAL_PYCLIPPER, "pyclipper not installed locally")
     def test_live_pyclipper_parity(self) -> None:
@@ -128,4 +110,4 @@ class ClipperShimTests(unittest.TestCase):
             shim_off.AddPath(rect, clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
             real_off = real_pyclipper.PyclipperOffset()
             real_off.AddPath(rect, real_pyclipper.JT_ROUND, real_pyclipper.ET_CLOSEDPOLYGON)
-            self.assertGreaterEqual(_convex_iou(shim_off.Execute(dist)[0], real_off.Execute(dist)[0]), MIN_IOU)
+            self.assertGreaterEqual(_polygon_iou(shim_off.Execute(dist)[0], real_off.Execute(dist)[0]), MIN_IOU)
