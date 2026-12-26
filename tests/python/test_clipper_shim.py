@@ -105,7 +105,7 @@ class ClipperShimTests(unittest.TestCase):
     def test_live_pyclipper_parity(self) -> None:
         dist = (180.0 * 26.0) * 1.5 / (2.0 * (180.0 + 26.0))
         for angle in (0, 25, 45, 90, 150, 270):
-            rect = _rotated_rect(400.0, 300.0, 180.0, 26.0, angle)
+            rect = [[int(round(x)), int(round(y))] for x, y in _rotated_rect(400.0, 300.0, 180.0, 26.0, angle)]
             shim_off = clipper_shim.PyclipperOffset()
             shim_off.AddPath(rect, clipper_shim.JT_ROUND, clipper_shim.ET_CLOSEDPOLYGON)
             real_off = real_pyclipper.PyclipperOffset()

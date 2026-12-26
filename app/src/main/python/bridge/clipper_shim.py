@@ -6,7 +6,7 @@ import math
 
 JT_SQUARE, JT_ROUND, JT_MITER, ET_CLOSEDPOLYGON = 0, 1, 2, 0
 MIN_PERIMETER, MIN_AREA_TWICE, MIN_EDGE_LEN, MIN_MITER_DENOM = 1e-6, 1e-6, 1e-9, 1e-6
-ARC_STEPS, TWO_PI = 4, 2.0 * math.pi
+ARC_STEPS, TWO_PI = 8, 2.0 * math.pi
 
 
 def _signed_area_twice(points: list[list[float]]) -> float:
