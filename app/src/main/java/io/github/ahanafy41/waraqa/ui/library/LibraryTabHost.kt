@@ -52,7 +52,7 @@ private fun LibraryListAndDialogs(
     var exportResults by remember { mutableStateOf(emptyList<ExportFileResult>()) }
     LaunchedEffect(activeJob.bookId, activeJob.status) { books = withContext(Dispatchers.IO) { app.bookStore.listBooks() } }
     LaunchedEffect(activeJob.bookId, activeJob.currentPage) {
-        if (activeJob.bookId.isNotBlank()) books = books.map { if (it.bookId == activeJob.bookId) it.copy(completedPages = activeJob.currentPage) else it }
+        if (!activeJob.bookId.isNullOrBlank()) books = books.map { if (it.bookId == activeJob.bookId) it.copy(completedPages = activeJob.currentPage) else it }
     }
     LibraryMainContent(books, activeJob, libraryNotice, hasMandatoryModels, context, onShowAddBook, onOpenReader, onRequireModels, { t -> exportTarget = t; exportResults = emptyList() }) { id ->
         scope.launch(Dispatchers.IO) { app.bookStore.deleteBook(id); books = app.bookStore.listBooks() }
