@@ -1,6 +1,7 @@
 package io.github.ahanafy41.waraqa.bridge
 
 import android.content.Context
+import android.os.Process
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
@@ -31,7 +32,10 @@ class PythonEngineClient(
 
     suspend fun initialize(layoutModelPath: String? = null) {
         ocrMutex.withLock {
-            withContext(ocrDispatcher) { ensurePythonInitialized(layoutModelPath) }
+            withContext(ocrDispatcher) {
+                lowerThreadPriority()
+                ensurePythonInitialized(layoutModelPath)
+            }
         }
     }
 
@@ -67,9 +71,9 @@ class PythonEngineClient(
     suspend fun clearModelCache() {
         ocrMutex.withLock {
             withContext(ocrDispatcher) {
-                if (initialized) {
-                    Python.getInstance().getModule(FACADE_MODULE).callAttr(FN_CLEAR_CACHE)
-                }
+                lowerThreadPriority()
+                if (!initialized) return@withContext
+                Python.getInstance().getModule(FACADE_MODULE).callAttr(FN_CLEAR_CACHE)
             }
         }
     }
@@ -78,9 +82,14 @@ class PythonEngineClient(
         val layoutPath = resolveLayoutPath(configJson)
         return ocrMutex.withLock {
             withContext(ocrDispatcher) {
+                lowerThreadPriority()
                 block(ensurePythonInitialized(layoutPath))
             }
         }
+    }
+
+    private fun lowerThreadPriority() {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
     }
 
     private fun ensurePythonInitialized(requestedLayoutPath: String?): Python {

@@ -32,7 +32,8 @@ class MemoryGuard internal constructor(
     }
 
     fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        val runningPressure = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (runningPressure || level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
             trimPressureActive = true
         }
     }
@@ -49,10 +50,13 @@ class MemoryGuard internal constructor(
             return false
         }
         val snapshot = snapshotProvider()
-        if (snapshot.isLowRamDevice || snapshot.totalMemBytes < LOW_RAM_THRESHOLD_BYTES) {
+        if (snapshot.availMemBytes >= RECOVERY_AVAIL_BYTES) {
+            trimPressureActive = false
+        }
+        if (snapshot.isLowMemory || trimPressureActive) {
             return true
         }
-        if (trimPressureActive || snapshot.isLowMemory) {
+        if (snapshot.availMemBytes in 1L until CRITICAL_AVAIL_BYTES) {
             return true
         }
         return isRssAboveBudget(rssBytesProvider(), snapshot.safeBudgetBytes)
@@ -60,10 +64,12 @@ class MemoryGuard internal constructor(
 
     companion object {
         const val LOW_RAM_THRESHOLD_BYTES: Long = 5_000_000_000L
-        private const val RSS_EVICT_PERCENT: Long = 65L
+        const val CRITICAL_AVAIL_BYTES: Long = 280L * 1024L * 1024L
+        const val RECOVERY_AVAIL_BYTES: Long = 450L * 1024L * 1024L
+        private const val RSS_EVICT_PERCENT: Long = 80L
         private const val PERCENT_SCALE: Long = 100L
         private const val BYTES_PER_KIB: Long = 1024L
-        private const val MIN_BUDGET_BYTES: Long = 512L * 1024L * 1024L
+        private const val MIN_BUDGET_BYTES: Long = 768L * 1024L * 1024L
         private const val MAX_BUDGET_BYTES: Long = 2048L * 1024L * 1024L
         private const val BUDGET_DIVISOR: Long = 4L
         private const val PROC_STATUS_PATH: String = "/proc/self/status"

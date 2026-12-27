@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 import warnings
 from PIL import Image, UnidentifiedImageError
-from bridge import book_exporter, page_codec, shim_loader
+from bridge import book_exporter, lazy_models, page_codec, shim_loader
 
 MAX_IMAGE_PIXELS, VALID_RECOGNIZERS = 40_000_000, frozenset({"v1.onnx", "v1-int8.onnx"})
 ERR_MODEL_MISSING, ERR_CORRUPT_IMAGE, ERR_OOM, ERR_INVALID_CONFIG, ERR_ENGINE_ERROR = "MODEL_MISSING", "CORRUPT_IMAGE", "OOM", "INVALID_CONFIG", "ENGINE_ERROR"
@@ -56,7 +56,7 @@ def _open_checked_image(safe_path: str) -> Image.Image:
         if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
             raise _FacadeError(ERR_CORRUPT_IMAGE, f"Image size {width}x{height} exceeds pixel limit.")
         opened.load()
-        return opened.copy()
+        return opened.convert("L")
 def _load_safe_image(image_path: str) -> Image.Image:
     safe_path = _validate_path(image_path, "image_path")
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
@@ -93,9 +93,10 @@ def _assert_models_ready(config: Mapping[str, Any], *, full_page: bool) -> dict[
 def _load_full_models(resolved: Mapping[str, str | None]) -> Any:
     cache_key = tuple(resolved.items())
     if cache_key not in _MODEL_CACHE:
-        from waraqa.book import analyze, couplets, english, layout_detector, tables, text_lines
+        lazy_models.configure_native_threads(2)
+        from waraqa.book import analyze, couplets, layout_detector, text_lines
         from waraqa.ocr import Waraqa
-        _MODEL_CACHE[cache_key] = analyze.Models(reader=Waraqa(resolved["reader"]), lines=text_lines.TextLineDetector(resolved["lines"]), layout=layout_detector.LayoutDetector(resolved["layout"]) if resolved["layout"] else _NOOP_MODEL, couplets=couplets.CoupletModel(resolved["couplets"]) if resolved["couplets"] else _NOOP_MODEL, english=english.EnglishReader(resolved["english"]) if resolved["english"] else None, tables=tables.TableModel(resolved["tables"]) if resolved["tables"] else None)
+        _MODEL_CACHE[cache_key] = analyze.Models(reader=Waraqa(resolved["reader"]), lines=text_lines.TextLineDetector(resolved["lines"]), layout=layout_detector.LayoutDetector(resolved["layout"]) if resolved["layout"] else _NOOP_MODEL, couplets=couplets.CoupletModel(resolved["couplets"]) if resolved["couplets"] else _NOOP_MODEL, english=lazy_models.LazyEnglishReader(resolved["english"]) if resolved["english"] else None, tables=lazy_models.LazyTableModel(resolved["tables"]) if resolved["tables"] else None)
     return _MODEL_CACHE[cache_key]
 
 def _run_line_reader(image: Image.Image, resolved: Mapping[str, str | None], config: Mapping[str, Any]) -> tuple[str, str]:
@@ -103,6 +104,7 @@ def _run_line_reader(image: Image.Image, resolved: Mapping[str, str | None], con
     lines_arg = resolved["lines"] if use_split else None
     cache_key = (resolved["reader"], lines_arg)
     if cache_key not in _READER_CACHE:
+        lazy_models.configure_native_threads(2)
         from waraqa.ocr import Waraqa
         _READER_CACHE[cache_key] = Waraqa(resolved["reader"], lines=lines_arg)
     rec = _READER_CACHE[cache_key].recognize([image], crop=not bool(config.get("noCrop", False)), split=use_split)[0]

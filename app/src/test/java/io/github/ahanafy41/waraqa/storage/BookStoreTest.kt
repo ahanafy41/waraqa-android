@@ -113,6 +113,32 @@ class BookStoreTest {
         assertTrue(parsed["noEnglish"]!!.jsonPrimitive.boolean)
     }
 
+    @Test
+    fun uiPageCacheServesHitsInvalidatesOnSaveDeleteAndPersistsPosition() {
+        val store = BookStore(sandboxRule.root)
+        store.createBook(sampleMeta("book-cache", "كتاب كاش", 1000L))
+        val first = """{"ok":true,"pageNumber":1,"uiBlocks":[{"rawRole":"BODY","roleAr":"نص","lines":["أول"]}]}"""
+        val second = """{"ok":true,"pageNumber":1,"uiBlocks":[{"rawRole":"BODY","roleAr":"نص","lines":["ثان"]}]}"""
+        store.savePageJson("book-cache", 1, first)
+        assertEquals(listOf("أول"), store.loadUiPage("book-cache", 1)!!.uiBlocks.first().lines)
+        File(store.bookDir("book-cache"), "pages/page_0001.json").writeText(second)
+        assertEquals(listOf("أول"), store.loadUiPage("book-cache", 1)!!.uiBlocks.first().lines)
+        store.savePageJson("book-cache", 1, second)
+        assertEquals(listOf("ثان"), store.loadUiPage("book-cache", 1)!!.uiBlocks.first().lines)
+        for (page in 2..17) {
+            store.savePageJson("book-cache", page, """{"ok":true,"pageNumber":$page,"uiBlocks":[]}""")
+            assertNotNull(store.loadUiPage("book-cache", page))
+        }
+        File(store.bookDir("book-cache"), "pages/page_0001.json").delete()
+        assertNull(store.loadUiPage("book-cache", 1))
+        store.updateReadingPosition("book-cache", pageNumber = 5, lineIndex = 9, nowEpochMs = 3000L)
+        val reloaded = store.loadMeta("book-cache")
+        assertEquals(5, reloaded!!.lastReadPage)
+        assertEquals(9, reloaded.lastReadLineIndex)
+        assertTrue(store.deleteBook("book-cache"))
+        assertNull(store.loadUiPage("book-cache", 17))
+    }
+
     private fun sampleMeta(bookId: String, title: String, updatedAt: Long): BookMeta = BookMeta(
         bookId = bookId,
         title = title,

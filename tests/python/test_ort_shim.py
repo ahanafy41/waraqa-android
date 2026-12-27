@@ -15,7 +15,7 @@ if str(PYTHON_SRC) not in sys.path:
     sys.path.insert(0, str(PYTHON_SRC))
 from bridge import ort_shim, shim_loader  # noqa: E402
 
-MAX_CHUNK_BYTES = 524288
+MAX_CHUNK_BYTES = 4194304
 SHIM_KEYS = ("onnxruntime", "pyclipper", "pypdfium2", "pypdfium2.raw", "pikepdf")
 _MISSING = object()
 
@@ -98,17 +98,24 @@ class OrtShimAndLoaderTests(unittest.TestCase):
         self.assertTrue(all(sym is not None for sym in (Array, ContentStreamInstruction, Dictionary, Name, Operator, Stream, pdfium_raw)))
         with self.assertRaises(pikepdf.PdfError):
             Array()
-    def test_chunked_transfer_over_512kb_and_finish_on_error(self) -> None:
+    def test_single_chunk_transfer_under_4mb_and_finish_on_error(self) -> None:
         session = ort_shim.InferenceSession("/models/v1/v1.onnx")
-        big_tensor = np.arange(3 * 350 * 350, dtype=np.float32).reshape(1, 3, 350, 350)
-        outputs = session.run(None, {"image": big_tensor})
-        self.assertTrue(outputs[0].flags.writeable and np.array_equal(outputs[0], big_tensor))
-        self.assertGreater(len(self.bridge.write_sizes), 2)
-        self.assertTrue(all(size <= MAX_CHUNK_BYTES for size in self.bridge.write_sizes + self.bridge.read_sizes))
+        small_tensor = np.arange(3 * 350 * 350, dtype=np.float32).reshape(1, 3, 350, 350)
+        outputs = session.run(None, {"image": small_tensor})
+        self.assertTrue(outputs[0].flags.writeable and np.array_equal(outputs[0], small_tensor))
+        self.assertEqual((self.bridge.write_sizes, self.bridge.read_sizes), ([small_tensor.nbytes], [small_tensor.nbytes]))
         self.bridge.fail_execute = True
         with self.assertRaises(RuntimeError):
             session.run(None, {"image": np.zeros((1, 2), dtype=np.float32)})
         self.assertEqual(self.bridge.finish_count, 2)
+    def test_multi_chunk_transfer_over_4mb(self) -> None:
+        session = ort_shim.InferenceSession("/models/v1/v1.onnx")
+        big_tensor = np.arange(3 * 600 * 800, dtype=np.float32).reshape(1, 3, 600, 800)
+        outputs = session.run(None, {"image": big_tensor})
+        self.assertTrue(outputs[0].flags.writeable and np.array_equal(outputs[0], big_tensor))
+        self.assertEqual((len(self.bridge.write_sizes), len(self.bridge.read_sizes)), (2, 2))
+        self.assertTrue(all(size <= MAX_CHUNK_BYTES for size in self.bridge.write_sizes + self.bridge.read_sizes))
+        self.assertEqual(self.bridge.finish_count, 1)
     def test_all_six_dtypes_and_zero_element_output(self) -> None:
         session = ort_shim.InferenceSession("/models/v1/v1.onnx")
         samples = {"f32": np.array([[1.5, -2.25]], dtype=np.float32), "i64": np.array([10, 20], dtype=np.int64), "i32": np.array([-7, 42], dtype=np.int32), "u8": np.array([0, 255], dtype=np.uint8), "bl": np.array([True, False], dtype=np.bool_), "f16": np.array([0.5, -1.0], dtype=np.float16)}

@@ -13,45 +13,61 @@ import java.io.IOException
 import kotlin.math.roundToInt
 
 class PdfRenderBridge(private val context: Context) {
+    private val rendererLock = Any()
+    private var cachedSourceKey: String? = null
+    private var cachedDescriptor: ParcelFileDescriptor? = null
+    private var cachedRenderer: PdfRenderer? = null
 
     fun acquirePersistableOrCopy(uri: Uri, targetFallbackFile: File): Pair<String?, String?> {
         val persisted = runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             true
         }.getOrDefault(false)
-        if (persisted) {
-            return Pair(uri.toString(), null)
-        }
+        if (persisted) return Pair(uri.toString(), null)
         copyUriToFile(uri, targetFallbackFile)
         return Pair(null, targetFallbackFile.absolutePath)
     }
 
     fun getPageCount(sourceUri: Uri?, fallbackFile: File?): Int = runGuardedPdf {
-        openDescriptor(sourceUri, fallbackFile).use { descriptor ->
-            PdfRenderer(descriptor).use { renderer -> renderer.pageCount }
-        }
+        getOrOpenRendererLocked(sourceUri, fallbackFile).pageCount
     }
 
     fun renderPageToTempFile(
-        sourceUri: Uri?,
-        fallbackFile: File?,
-        pageNumber1Based: Int,
-        outputFile: File,
-        asJpeg: Boolean = false,
+        sourceUri: Uri?, fallbackFile: File?, pageNumber1Based: Int, outputFile: File, asJpeg: Boolean = false,
     ): File = runGuardedPdf {
-        openDescriptor(sourceUri, fallbackFile).use { descriptor ->
-            PdfRenderer(descriptor).use { renderer ->
-                renderSinglePage(renderer, pageNumber1Based, outputFile, asJpeg)
-            }
-        }
+        val renderer = getOrOpenRendererLocked(sourceUri, fallbackFile)
+        renderSinglePage(renderer, pageNumber1Based, outputFile, asJpeg)
     }
 
-    private fun renderSinglePage(
-        renderer: PdfRenderer,
-        pageNumber1Based: Int,
-        outputFile: File,
-        asJpeg: Boolean,
-    ): File {
+    fun closeCachedRenderer() = synchronized(rendererLock) { closeCachedRendererLocked() }
+
+    private fun getOrOpenRendererLocked(sourceUri: Uri?, fallbackFile: File?): PdfRenderer {
+        val sourceKey = "${sourceUri?.toString().orEmpty()}|${fallbackFile?.absolutePath.orEmpty()}"
+        val existing = cachedRenderer
+        if (existing != null && cachedSourceKey == sourceKey) return existing
+        closeCachedRendererLocked()
+        val descriptor = openDescriptor(sourceUri, fallbackFile)
+        val renderer = try {
+            PdfRenderer(descriptor)
+        } catch (exc: Throwable) {
+            runCatching { descriptor.close() }
+            throw exc
+        }
+        cachedSourceKey = sourceKey
+        cachedDescriptor = descriptor
+        cachedRenderer = renderer
+        return renderer
+    }
+
+    private fun closeCachedRendererLocked() {
+        runCatching { cachedRenderer?.close() }
+        runCatching { cachedDescriptor?.close() }
+        cachedRenderer = null
+        cachedDescriptor = null
+        cachedSourceKey = null
+    }
+
+    private fun renderSinglePage(renderer: PdfRenderer, pageNumber1Based: Int, outputFile: File, asJpeg: Boolean): File {
         if (pageNumber1Based < 1 || pageNumber1Based > renderer.pageCount) {
             throw IllegalArgumentException(ERR_INVALID_PAGE_AR)
         }
@@ -66,9 +82,7 @@ class PdfRenderBridge(private val context: Context) {
                 page.render(renderedBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 writeBitmapToFile(renderedBitmap, outputFile, asJpeg)
             } finally {
-                if (!renderedBitmap.isRecycled) {
-                    renderedBitmap.recycle()
-                }
+                if (!renderedBitmap.isRecycled) renderedBitmap.recycle()
             }
         }
         return outputFile
@@ -88,9 +102,7 @@ class PdfRenderBridge(private val context: Context) {
     private fun openDescriptor(sourceUri: Uri?, fallbackFile: File?): ParcelFileDescriptor {
         if (sourceUri != null) {
             val uriDesc = runCatching { context.contentResolver.openFileDescriptor(sourceUri, READ_MODE) }.getOrNull()
-            if (uriDesc != null) {
-                return uriDesc
-            }
+            if (uriDesc != null) return uriDesc
         }
         if (fallbackFile != null && fallbackFile.isFile) {
             return ParcelFileDescriptor.open(fallbackFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -106,19 +118,26 @@ class PdfRenderBridge(private val context: Context) {
         }
     }
 
-    private inline fun <T> runGuardedPdf(action: () -> T): T = try {
-        action()
-    } catch (exc: SecurityException) {
-        throw IllegalStateException(ERR_PASSWORD_AR, exc)
-    } catch (exc: IOException) {
-        throw IllegalStateException(ERR_CORRUPT_AR, exc)
+    private inline fun <T> runGuardedPdf(action: () -> T): T = synchronized(rendererLock) {
+        try {
+            action()
+        } catch (exc: SecurityException) {
+            closeCachedRendererLocked()
+            throw IllegalStateException(ERR_PASSWORD_AR, exc)
+        } catch (exc: IOException) {
+            closeCachedRendererLocked()
+            throw IllegalStateException(ERR_CORRUPT_AR, exc)
+        } catch (exc: Throwable) {
+            closeCachedRendererLocked()
+            throw exc
+        }
     }
 
     companion object {
         private const val READ_MODE: String = "r"
-        private const val TARGET_DPI_SCALE: Float = 200f / 72f
-        private const val MAX_RENDER_DIM: Float = 2400f
-        private const val JPEG_QUALITY: Int = 95
+        private const val TARGET_DPI_SCALE: Float = 165f / 72f
+        private const val MAX_RENDER_DIM: Float = 1800f
+        private const val JPEG_QUALITY: Int = 90
         private const val PNG_QUALITY: Int = 100
         private const val COPY_BUFFER_BYTES: Int = 65_536
         private const val ERR_PASSWORD_AR: String = "هذا الملف محمي بكلمة مرور ولا يمكن فتحه حالياً."

@@ -82,7 +82,7 @@ class BookJobRunnerTest {
         val repo = InMemoryBookRepository(sampleMeta(totalPages = 2))
         val renderer = TrackingPageRenderer(sandboxFolder.root)
         val lowRamGuard = MemoryGuard(
-            snapshotProvider = { MemorySnapshot(3_000_000_000L, 900_000_000L, isLowMemory = false, isLowRamDevice = true, safeBudgetBytes = 536_870_912L) },
+            snapshotProvider = { MemorySnapshot(3_000_000_000L, 150_000_000L, isLowMemory = false, isLowRamDevice = true, safeBudgetBytes = 536_870_912L) },
             rssBytesProvider = { 0L },
         )
         var evictionCount = 0
@@ -94,6 +94,28 @@ class BookJobRunnerTest {
         assertEquals(BookStatus.COMPLETED, result.status)
         assertEquals(2, evictionCount)
         assertFalse(lowRamGuard.shouldEvictLayoutAfterPage(MemoryPolicy.KEEP_RESIDENT))
+    }
+
+    @Test
+    fun priorityPageSeekJumpsImmediatelyContinuesForwardAndPreservesReadingPosition() = runTest {
+        val repo = InMemoryBookRepository(sampleMeta(totalPages = 6))
+        val renderer = TrackingPageRenderer(sandboxFolder.root)
+        val analyzed = mutableListOf<Int>()
+        var requestedPriority: Int? = null
+        val analyzer = PageAnalyzer { _, pageNumber, _ ->
+            analyzed.add(pageNumber)
+            if (pageNumber == 1) {
+                requestedPriority = 4
+                repo.saveMeta(repo.loadMeta(BOOK_ID)!!.copy(lastReadPage = 4, lastReadLineIndex = 9))
+            }
+            """{"ok":true,"pageNumber":$pageNumber}"""
+        }
+        val runner = BookJobRunner(repo, renderer, analyzer, priorityPageProvider = { requestedPriority })
+        val result = runner.runBook(BOOK_ID, OcrConfig(), ENGINE_JSON, isCancelled = { false }, onProgress = {})
+        assertEquals(BookStatus.COMPLETED, result.status)
+        assertEquals(listOf(1, 4, 5, 6, 2, 3), analyzed)
+        assertEquals(4, repo.loadMeta(BOOK_ID)?.lastReadPage)
+        assertEquals(9, repo.loadMeta(BOOK_ID)?.lastReadLineIndex)
     }
 
     private fun sampleMeta(totalPages: Int): BookMeta = BookMeta(

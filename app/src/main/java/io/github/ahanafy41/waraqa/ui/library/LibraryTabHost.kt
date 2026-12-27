@@ -50,12 +50,15 @@ private fun LibraryListAndDialogs(
     var exportTarget by remember { mutableStateOf<BookMeta?>(null) }
     var isExporting by remember { mutableStateOf(false) }
     var exportResults by remember { mutableStateOf(emptyList<ExportFileResult>()) }
-    LaunchedEffect(activeJob) { books = withContext(Dispatchers.IO) { app.bookStore.listBooks() } }
+    LaunchedEffect(activeJob.bookId, activeJob.status) { books = withContext(Dispatchers.IO) { app.bookStore.listBooks() } }
+    LaunchedEffect(activeJob.bookId, activeJob.currentPage) {
+        if (activeJob.bookId.isNotBlank()) books = books.map { if (it.bookId == activeJob.bookId) it.copy(completedPages = activeJob.currentPage) else it }
+    }
     LibraryMainContent(books, activeJob, libraryNotice, hasMandatoryModels, context, onShowAddBook, onOpenReader, onRequireModels, { t -> exportTarget = t; exportResults = emptyList() }) { id ->
         scope.launch(Dispatchers.IO) { app.bookStore.deleteBook(id); books = app.bookStore.listBooks() }
     }
     LibraryDialogsHost(showAddBookDialog, pendingSharedPdf, config, exportTarget, isExporting, exportResults, { onShowAddBook(false); onClearSharedPdf() }, { uris, isPdf, title, rangeExpr, formats ->
-        onShowAddBook(false); onClearSharedPdf(); libraryNotice = ""
+        onShowAddBook(false); onClearSharedPdf(); libraryNotice = "جارٍ تجهيز الكتاب وبدء القراءة..."
         launchBookCreation(scope, context, app, uris, isPdf, title, rangeExpr, formats, { books = it }, onOpenReader) { libraryNotice = it }
     }, { target, formats -> launchBookExport(scope, app, target, formats, config, { isExporting = it }, { exportResults = it }) { libraryNotice = it } }, { exportTarget = null })
 }

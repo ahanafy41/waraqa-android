@@ -13,6 +13,11 @@ import java.util.Locale
 class BookStore(private val filesDir: File) {
     private val booksRoot: File = File(filesDir, BOOKS_DIR)
     private val exportsRoot: File = File(filesDir, EXPORTS_DIR)
+    private val metaLock = Any()
+    private val cacheLock = Any()
+    private val pageCache = object : LinkedHashMap<String, UiPage>(CACHE_INITIAL_CAPACITY, CACHE_LOAD_FACTOR, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, UiPage>?): Boolean = size > MAX_CACHED_PAGES
+    }
 
     fun bookDir(bookId: String): File {
         validateBookId(bookId)
@@ -32,7 +37,7 @@ class BookStore(private val filesDir: File) {
         return normalized
     }
 
-    fun saveMeta(meta: BookMeta) {
+    fun saveMeta(meta: BookMeta) = synchronized(metaLock) {
         val target = PathSanitizer.requireInsideDir(booksRoot, File(bookDir(meta.bookId), META_FILE))
         writeAtomically(target, JSON_CODEC.encodeToString(BookMeta.serializer(), meta))
     }
@@ -46,13 +51,21 @@ class BookStore(private val filesDir: File) {
     fun savePageJson(bookId: String, pageNumber: Int, rawPageJson: String) {
         require(pageNumber >= 1) { "pageNumber must be >= 1" }
         writeAtomically(resolvePageFile(bookId, pageNumber), rawPageJson)
+        synchronized(cacheLock) { pageCache.remove(pageCacheKey(bookId, pageNumber)) }
     }
 
     fun loadUiPage(bookId: String, pageNumber: Int): UiPage? {
         if (pageNumber < 1) return null
+        val key = pageCacheKey(bookId, pageNumber)
+        val cached = synchronized(cacheLock) { pageCache[key] }
+        if (cached != null) return cached
         val pageFile = resolvePageFile(bookId, pageNumber)
         if (!pageFile.isFile) return null
-        return runCatching { JSON_CODEC.decodeFromString(UiPage.serializer(), pageFile.readText(Charsets.UTF_8)) }.getOrNull()
+        val decoded = runCatching {
+            JSON_CODEC.decodeFromString(UiPage.serializer(), pageFile.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return null
+        synchronized(cacheLock) { pageCache[key] = decoded }
+        return decoded
     }
 
     fun loadCompletedPageNumbers(bookId: String): Set<Int> {
@@ -63,20 +76,11 @@ class BookStore(private val filesDir: File) {
         }.toSortedSet()
     }
 
-    fun updateReadingPosition(
-        bookId: String,
-        pageNumber: Int,
-        lineIndex: Int,
-        nowEpochMs: Long = System.currentTimeMillis(),
-    ): BookMeta? {
-        val existing = loadMeta(bookId) ?: return null
-        val updated = existing.copy(
-            lastReadPage = maxOf(1, pageNumber),
-            lastReadLineIndex = maxOf(0, lineIndex),
-            updatedAtEpochMs = nowEpochMs,
-        )
+    fun updateReadingPosition(bookId: String, pageNumber: Int, lineIndex: Int, nowEpochMs: Long = System.currentTimeMillis()): BookMeta? = synchronized(metaLock) {
+        val existing = loadMeta(bookId) ?: return@synchronized null
+        val updated = existing.copy(lastReadPage = maxOf(1, pageNumber), lastReadLineIndex = maxOf(0, lineIndex), updatedAtEpochMs = nowEpochMs)
         saveMeta(updated)
-        return updated
+        updated
     }
 
     fun listBooks(): List<BookMeta> {
@@ -90,9 +94,12 @@ class BookStore(private val filesDir: File) {
     fun deleteBook(bookId: String): Boolean {
         val targetBookDir = bookDir(bookId)
         val targetExportDir = exportsDir(bookId)
+        synchronized(cacheLock) { pageCache.keys.removeAll { it.startsWith("$bookId:") } }
         if (targetExportDir.exists()) targetExportDir.deleteRecursively()
         return if (targetBookDir.exists()) targetBookDir.deleteRecursively() else false
     }
+
+    private fun pageCacheKey(bookId: String, pageNumber: Int): String = "$bookId:$pageNumber"
 
     private fun resolvePageFile(bookId: String, pageNumber: Int): File {
         val pagesDir = File(bookDir(bookId), PAGES_DIR)
@@ -101,11 +108,7 @@ class BookStore(private val filesDir: File) {
     }
 
     private fun validateBookId(bookId: String) {
-        val invalid = bookId.isBlank() ||
-            bookId.contains('/') ||
-            bookId.contains('\\') ||
-            bookId.contains("..") ||
-            bookId.contains('\u0000')
+        val invalid = bookId.isBlank() || bookId.contains('/') || bookId.contains('\\') || bookId.contains("..") || bookId.contains('\u0000')
         if (invalid) throw SecurityException("Invalid bookId: $bookId")
     }
 
@@ -131,6 +134,9 @@ class BookStore(private val filesDir: File) {
         private const val PAGES_DIR = "pages"
         private const val META_FILE = "meta.json"
         private const val PAGE_FILE_FORMAT = "page_%04d.json"
+        private const val MAX_CACHED_PAGES = 16
+        private const val CACHE_INITIAL_CAPACITY = 24
+        private const val CACHE_LOAD_FACTOR = 0.75f
         private val PAGE_FILE_REGEX = Regex("^page_(\\d+)\\.json$")
         private val JSON_CODEC = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }

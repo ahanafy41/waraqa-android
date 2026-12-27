@@ -19,7 +19,7 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     fun openSession(modelPath: String, optionsJson: String, isLayoutRole: Boolean): Int {
         require(modelPath.isNotBlank() && !modelPath.contains('\u0000') && !modelPath.contains("..")) { "Invalid ONNX model path." }
         return registryLock.write {
-            val session = createOrtSession(modelPath, optionsJson, isLayoutRole)
+            val session = createOrtSession(modelPath, optionsJson)
             val sessionId = nextSessionId++
             sessions[sessionId] = SessionEntry(modelPath, optionsJson, isLayoutRole, session)
             sessionId
@@ -58,7 +58,7 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     fun closeAll() = registryLock.write {
         sessions.values.forEach { evictEntryLocked(it) }
         sessions.clear()
-        codec.clearRun()
+        codec.releaseAllBuffers()
     }
 
     fun executeRun(
@@ -100,30 +100,26 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
         ensureEntrySessionLocked(sessions[sessionId] ?: error("Unknown ONNX session: $sessionId"))
 
     private fun ensureEntrySessionLocked(entry: SessionEntry): OrtSession =
-        entry.session ?: createOrtSession(entry.modelPath, entry.optionsJson, entry.isLayoutRole).also { entry.session = it }
+        entry.session ?: createOrtSession(entry.modelPath, entry.optionsJson).also { entry.session = it }
 
     private fun evictEntryLocked(entry: SessionEntry) {
         entry.session?.let { runCatching { it.close() } }
         entry.session = null
     }
 
-    private fun createOrtSession(modelPath: String, optionsJson: String, isLayoutRole: Boolean): OrtSession {
+    private fun createOrtSession(modelPath: String, optionsJson: String): OrtSession {
         val parsed = runCatching { Json.parseToJsonElement(optionsJson).jsonObject }.getOrNull()
-        val intraThreads = minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, Runtime.getRuntime().availableProcessors() / 2))
-        val interThreads = parsed?.get("inter_op_num_threads")?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: 1
+        val halfCores = Runtime.getRuntime().availableProcessors() / 2
+        val intraThreads = if (memoryGuard.isLowRamTier()) LOW_RAM_INTRA_THREADS else minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, halfCores))
         val logLevel = (parsed?.get("log_severity_level")?.jsonPrimitive?.intOrNull ?: DEFAULT_LOG_LEVEL).coerceIn(0, MAX_LOG_LEVEL)
-        val optCode = parsed?.get("graph_optimization_level")?.jsonPrimitive?.intOrNull ?: OPT_ALL_CODE
+        val optCode = parsed?.get("graph_optimization_level")?.jsonPrimitive?.intOrNull ?: OPT_DEFAULT_CODE
         return OrtSession.SessionOptions().use { opts ->
             opts.setIntraOpNumThreads(intraThreads)
-            opts.setInterOpNumThreads(interThreads)
+            opts.setInterOpNumThreads(DEFAULT_INTER_THREADS)
             opts.setSessionLogLevel(OrtLoggingLevel.mapFromInt(logLevel))
             opts.setOptimizationLevel(mapOptLevel(optCode))
-            if (memoryGuard.isLowRamTier()) {
-                opts.setCPUArenaAllocator(false)
-            } else {
-                opts.setCPUArenaAllocator(true)
-                opts.setMemoryPatternOptimization(isLayoutRole)
-            }
+            opts.setCPUArenaAllocator(false)
+            opts.setMemoryPatternOptimization(false)
             env.createSession(modelPath, opts)
         }
     }
@@ -132,17 +128,19 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
         0 -> OrtSession.SessionOptions.OptLevel.NO_OPT
         1 -> OrtSession.SessionOptions.OptLevel.BASIC_OPT
         2 -> OrtSession.SessionOptions.OptLevel.EXTENDED_OPT
-        else -> OrtSession.SessionOptions.OptLevel.ALL_OPT
+        else -> OrtSession.SessionOptions.OptLevel.BASIC_OPT
     }
 
     private fun parseShapes(shapesJson: String): List<LongArray> =
         Json.parseToJsonElement(shapesJson).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.long }.toLongArray() }
 
     companion object {
+        private const val LOW_RAM_INTRA_THREADS = 2
         private const val MIN_INTRA_THREADS = 2
-        private const val MAX_INTRA_THREADS = 4
+        private const val MAX_INTRA_THREADS = 3
+        private const val DEFAULT_INTER_THREADS = 1
         private const val DEFAULT_LOG_LEVEL = 3
         private const val MAX_LOG_LEVEL = 4
-        private const val OPT_ALL_CODE = 99
+        private const val OPT_DEFAULT_CODE = 99
     }
 }

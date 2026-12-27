@@ -35,9 +35,8 @@ class BookExportCoordinator(
 ) : BookExporter, PageImageRenderer {
 
     override fun renderPage(bookMeta: BookMeta, pageNumber: Int): File {
-        val isImages = bookMeta.sourceType == BookSourceType.IMAGES
-        val stagedFile = allocateStageFile(bookMeta.bookId, pageNumber, STAGE_OCR_PREFIX, if (isImages) EXT_JPG else EXT_PNG)
-        return renderBookPage(bookMeta, pageNumber, stagedFile, asJpeg = isImages)
+        val stagedFile = allocateStageFile(bookMeta.bookId, pageNumber, STAGE_OCR_PREFIX, EXT_JPG)
+        return renderBookPage(bookMeta, pageNumber, stagedFile, asJpeg = true)
     }
 
     override suspend fun exportBook(bookMeta: BookMeta, formats: List<ExportFormat>, config: OcrConfig): Result<List<ExportFileResult>> = runCatching {
@@ -46,10 +45,14 @@ class BookExportCoordinator(
         val outDir = bookStore.exportsDir(bookMeta.bookId).apply { mkdirs() }
         val formatsJson = buildJsonArray { formats.forEach { fmt -> add(fmt.wireKey) } }.toString()
         val configJson = SettingsStore.toEngineConfigJson(config, modelsDir, arabicFontPath)
-        val rawEnvelope = pythonClient.exportBook(
-            bookDir.absolutePath, outDir.absolutePath, bookMeta.title, formatsJson, configJson, buildRenderCallback(bookMeta, formats),
-        )
-        parseExportEnvelope(rawEnvelope)
+        try {
+            val rawEnvelope = pythonClient.exportBook(
+                bookDir.absolutePath, outDir.absolutePath, bookMeta.title, formatsJson, configJson, buildRenderCallback(bookMeta, formats),
+            )
+            parseExportEnvelope(rawEnvelope)
+        } finally {
+            if (ExportFormat.SEARCHABLE_PDF in formats) pdfRenderBridge.closeCachedRenderer()
+        }
     }
 
     private fun buildRenderCallback(bookMeta: BookMeta, formats: List<ExportFormat>): PageRenderCallback? {
@@ -113,7 +116,6 @@ class BookExportCoordinator(
         private const val STAGE_DIR_NAME = "ocr_stage"
         private const val STAGE_OCR_PREFIX = "ocr"
         private const val STAGE_PDF_PREFIX = "pdf"
-        private const val EXT_PNG = "png"
         private const val EXT_JPG = "jpg"
         private const val IMAGE_PAGE_PATTERN = "page_%04d.jpg"
         private const val ERR_NO_FORMATS_AR = "يرجى اختيار صيغة تصدير واحدة على الأقل."

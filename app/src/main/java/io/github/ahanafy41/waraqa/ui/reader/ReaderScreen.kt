@@ -32,6 +32,9 @@ fun ReaderScreen(
     var localBanner by remember { mutableStateOf("") }
 
     KeepScreenOnEffect(keepScreenOn = keepScreenOn)
+    LaunchedEffect(uiState.currentPageNumber) {
+        listState.scrollToItem(uiState.focusedLineIndex.coerceAtLeast(0))
+    }
     ReaderMainColumn(uiState, listState, localBanner, viewModel, onBack, { localBanner = it }, { showJumpDialog = true }, { showExportSheet = true }, modifier)
     ReaderModals(
         uiState, defaultExportFormats, showJumpDialog, showExportSheet,

@@ -20,9 +20,11 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class WaraqaApplication : Application(), OcrServiceDependencies {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     override val bookStore: BookStore by lazy { BookStore(filesDir) }
     override val settingsStore: SettingsStore by lazy { SettingsStore(this) }
     override val memoryGuard: MemoryGuard by lazy { MemoryGuard(this) }
@@ -53,14 +55,19 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
         super.onCreate()
         runCatching { ensureBundledArabicFont() }
         runCatching { cleanOrphanCacheFiles() }
+        appScope.launch { runCatching { pythonEngineClient.initialize() } }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         memoryGuard.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+        val shouldEvictLayout = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (shouldEvictLayout) {
             ortBridge.releaseLayoutSession()
-            CoroutineScope(Dispatchers.Default).launch { runCatching { pythonEngineClient.clearModelCache() } }
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            appScope.launch { runCatching { pythonEngineClient.clearModelCache() } }
         }
     }
 

@@ -8,20 +8,13 @@ import io.github.ahanafy41.waraqa.service.BookExporter
 import io.github.ahanafy41.waraqa.service.OcrForegroundService
 import io.github.ahanafy41.waraqa.storage.BookStore
 import io.github.ahanafy41.waraqa.storage.SettingsStore
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
 
 data class ReaderUiState(
-    val bookMeta: BookMeta? = null,
-    val activePage: UiPage? = null,
-    val currentPageNumber: Int = 1,
-    val focusedLineIndex: Int = 0,
-    val hideRunningHeaders: Boolean = true,
-    val announceBlockRoles: Boolean = true,
-    val isExporting: Boolean = false,
-    val exportResults: List<ExportFileResult> = emptyList(),
-    val statusMessage: String = "",
+    val bookMeta: BookMeta? = null, val activePage: UiPage? = null, val currentPageNumber: Int = 1,
+    val focusedLineIndex: Int = 0, val hideRunningHeaders: Boolean = true, val announceBlockRoles: Boolean = true,
+    val isExporting: Boolean = false, val exportResults: List<ExportFileResult> = emptyList(), val statusMessage: String = "",
 )
 
 class ReaderViewModel(
@@ -31,46 +24,60 @@ class ReaderViewModel(
 
     private val mutableUiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = mutableUiState.asStateFlow()
+    private var positionSaveJob: Job? = null
+    private var pageLoadJob: Job? = null
 
     init {
-        val config = settingsStore.load()
-        val meta = bookStore.loadMeta(bookId)
-        val startPage = meta?.lastReadPage?.coerceAtLeast(1) ?: 1
-        mutableUiState.value = ReaderUiState(
-            bookMeta = meta, currentPageNumber = startPage, focusedLineIndex = meta?.lastReadLineIndex?.coerceAtLeast(0) ?: 0,
-            hideRunningHeaders = config.hideRunningHeaders, announceBlockRoles = config.announceBlockRoles,
-        )
-        loadPage(startPage)
         viewModelScope.launch(Dispatchers.IO) {
+            val config = settingsStore.load()
+            val meta = bookStore.loadMeta(bookId)
+            val startPage = meta?.lastReadPage?.coerceAtLeast(1) ?: 1
+            val startLine = meta?.lastReadLineIndex?.coerceAtLeast(0) ?: 0
+            mutableUiState.value = ReaderUiState(meta, currentPageNumber = startPage, focusedLineIndex = startLine, hideRunningHeaders = config.hideRunningHeaders, announceBlockRoles = config.announceBlockRoles)
+            openPageInternal(startPage, meta)
             progressFlow.collect { progress -> if (progress.bookId == bookId) refreshFromProgress(progress) }
         }
     }
 
     fun loadPage(pageNumber: Int) {
         val safePage = pageNumber.coerceAtLeast(1)
-        viewModelScope.launch(Dispatchers.IO) {
-            val meta = bookStore.loadMeta(bookId)
-            val page = bookStore.loadUiPage(bookId, safePage)
-            val lineIdx = if (meta?.lastReadPage == safePage) meta.lastReadLineIndex.coerceAtLeast(0) else 0
-            val notice = if (page == null) "الصفحة $safePage قيد المعالجة" else ""
-            mutableUiState.update { it.copy(bookMeta = meta, activePage = page, currentPageNumber = safePage, focusedLineIndex = lineIdx, statusMessage = notice) }
+        pageLoadJob?.cancel()
+        pageLoadJob = viewModelScope.launch(Dispatchers.IO) { openPageInternal(safePage, mutableUiState.value.bookMeta) }
+    }
+
+    private fun openPageInternal(safePage: Int, knownMeta: BookMeta?) {
+        positionSaveJob?.cancel()
+        val uiPage = bookStore.loadUiPage(bookId, safePage)
+        val meta = knownMeta ?: bookStore.loadMeta(bookId)
+        val lineIdx = if (meta?.lastReadPage == safePage) meta.lastReadLineIndex.coerceAtLeast(0) else 0
+        val notice = if (uiPage == null) "جارٍ استخراج الصفحة $safePage الآن..." else ""
+        mutableUiState.update { it.copy(bookMeta = it.bookMeta ?: meta, activePage = uiPage, currentPageNumber = safePage, focusedLineIndex = lineIdx, statusMessage = notice) }
+        prioritizeOrPrefetch(safePage, uiPage, meta?.totalPages ?: safePage)
+        bookStore.updateReadingPosition(bookId, safePage, lineIdx)
+    }
+
+    private fun prioritizeOrPrefetch(safePage: Int, uiPage: UiPage?, totalPages: Int) {
+        if (uiPage == null) return OcrForegroundService.requestPagePriority(bookId, safePage)
+        prefetchNextPage(safePage, totalPages)
+    }
+
+    private fun prefetchNextPage(currentPage: Int, totalPages: Int) {
+        if (currentPage + 1 <= totalPages && bookStore.loadUiPage(bookId, currentPage + 1) == null) {
+            OcrForegroundService.requestPagePriority(bookId, currentPage + 1)
         }
     }
 
     fun previousPage() {
         val current = mutableUiState.value.currentPageNumber
-        if (current <= 1) mutableUiState.update { it.copy(statusMessage = "أنت بالفعل في الصفحة الأولى") } else loadPage(current - 1)
+        if (current <= 1) return setNotice("أنت بالفعل في الصفحة الأولى")
+        loadPage(current - 1)
     }
 
     fun nextPage() {
         val state = mutableUiState.value
         val target = state.currentPageNumber + 1
         if (target > (state.bookMeta?.totalPages ?: state.currentPageNumber)) return setNotice("أنت بالفعل في الصفحة الأخيرة")
-        viewModelScope.launch(Dispatchers.IO) {
-            val nextUiPage = bookStore.loadUiPage(bookId, target) ?: return@launch setNotice("الصفحة التالية قيد المعالجة")
-            val meta = bookStore.loadMeta(bookId)
-            mutableUiState.update { it.copy(bookMeta = meta, activePage = nextUiPage, currentPageNumber = target, focusedLineIndex = 0, statusMessage = "") }
-        }
+        loadPage(target)
     }
 
     private fun setNotice(message: String) = mutableUiState.update { it.copy(statusMessage = message) }
@@ -88,9 +95,15 @@ class ReaderViewModel(
 
     fun onLineFocused(lineIndex: Int) {
         val safeLine = lineIndex.coerceAtLeast(0)
-        val page = mutableUiState.value.currentPageNumber
+        val state = mutableUiState.value
+        if (state.focusedLineIndex == safeLine) return
+        val page = state.currentPageNumber
         mutableUiState.update { it.copy(focusedLineIndex = safeLine) }
-        viewModelScope.launch(Dispatchers.IO) { bookStore.updateReadingPosition(bookId, page, safeLine) }
+        positionSaveJob?.cancel()
+        positionSaveJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(POSITION_SAVE_DEBOUNCE_MS)
+            bookStore.updateReadingPosition(bookId, page, safeLine)
+        }
     }
 
     fun fullPageText(): String =
@@ -111,14 +124,16 @@ class ReaderViewModel(
 
     private fun refreshFromProgress(progress: JobProgress) {
         val state = mutableUiState.value
-        val meta = bookStore.loadMeta(bookId)
-        val refreshed = if (state.activePage == null) bookStore.loadUiPage(bookId, state.currentPageNumber) else state.activePage
-        val notice = when {
-            state.activePage == null && refreshed != null -> "اكتملت الصفحة ${state.currentPageNumber} وهي جاهزة للقراءة"
-            progress.status == BookStatus.COMPLETED -> "اكتملت معالجة الكتاب بالكامل"
-            else -> state.statusMessage
+        val targetPage = state.currentPageNumber
+        val updatedMeta = state.bookMeta?.copy(completedPages = progress.currentPage, status = progress.status)
+        val refreshed = if (state.activePage == null) bookStore.loadUiPage(bookId, targetPage) else state.activePage
+        val pageJustReady = state.activePage == null && refreshed != null
+        val notice = if (pageJustReady) "جهزت الصفحة $targetPage" else if (progress.status == BookStatus.COMPLETED) "اكتملت معالجة الكتاب بالكامل" else state.statusMessage
+        mutableUiState.update { current ->
+            val samePage = current.currentPageNumber == targetPage
+            current.copy(bookMeta = updatedMeta ?: current.bookMeta, activePage = if (samePage) refreshed else current.activePage, statusMessage = if (samePage) notice else current.statusMessage)
         }
-        mutableUiState.update { it.copy(bookMeta = meta, activePage = refreshed, statusMessage = notice) }
+        if (pageJustReady) prefetchNextPage(targetPage, updatedMeta?.totalPages ?: targetPage)
     }
 
     class Factory(
@@ -127,4 +142,6 @@ class ReaderViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = ReaderViewModel(bookId, bookStore, settingsStore, bookExporter) as T
     }
+
+    companion object { private const val POSITION_SAVE_DEBOUNCE_MS = 400L }
 }

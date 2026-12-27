@@ -8,7 +8,7 @@ import android.os.*
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.ahanafy41.waraqa.domain.*
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -25,7 +25,6 @@ class OcrForegroundService : Service() {
         super.onCreate()
         notificationFactory = OcrNotificationFactory(this).also { it.ensureChannel() }
     }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_OCR -> requestCancellation()
@@ -46,7 +45,6 @@ class OcrForegroundService : Service() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
-
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         (application as? OcrServiceDependencies)?.memoryGuard?.onTrimMemory(level)
@@ -61,7 +59,6 @@ class OcrForegroundService : Service() {
         cancelRequested.set(true)
         activeJob?.cancel()
     }
-
     private fun handleStartBook(intent: Intent) {
         val deps = application as? OcrServiceDependencies ?: return stopSelf()
         val bookId = intent.getStringExtra(EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() } ?: return stopSelf()
@@ -75,13 +72,12 @@ class OcrForegroundService : Service() {
         activeJob?.cancel()
         activeJob = serviceScope.launch { executeBookJob(deps, bookId, formats) }
     }
-
     private suspend fun executeBookJob(deps: OcrServiceDependencies, bookId: String, formats: List<ExportFormat>) {
         val config = deps.settingsStore.load()
         deps.ortBridge.activePolicy = config.memoryPolicy
         acquireWakeLock()
         try {
-            val runner = createJobRunner(deps)
+            val runner = createJobRunner(deps, bookId)
             val engineJson = deps.settingsStore.toEngineConfigJson(config, deps.modelsDir, deps.arabicFontPath)
             val outcome = runner.runBook(bookId, config, engineJson, formats, { cancelRequested.get() }) { progress ->
                 mutableProgressFlow.value = progress
@@ -92,6 +88,8 @@ class OcrForegroundService : Service() {
             }
             if (!timedOut.get()) notificationFactory.notifyOutcome(outcome, config)
         } finally {
+            priorityTarget.updateAndGet { current -> if (current?.first == bookId) null else current }
+            runCatching { deps.pdfRenderBridge.closeCachedRenderer() }
             releaseWakeLock()
             if (activeJob === currentCoroutineContext()[Job]) {
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -99,14 +97,13 @@ class OcrForegroundService : Service() {
             }
         }
     }
-
-    private fun createJobRunner(deps: OcrServiceDependencies): BookJobRunner {
+    private fun createJobRunner(deps: OcrServiceDependencies, bookId: String): BookJobRunner {
         val coordinator = BookExportCoordinator(deps.bookStore, deps.pythonEngineClient, deps.pdfRenderBridge, deps.imageInputSource, cacheDir, deps.modelsDir, deps.arabicFontPath)
         val analyzer = PageAnalyzer { path, page, cfg -> deps.pythonEngineClient.analyzePage(path, page, cfg) }
         val afterPage: (MemoryPolicy) -> Unit = { policy -> if (deps.memoryGuard.shouldEvictLayoutAfterPage(policy)) deps.ortBridge.releaseLayoutSession() }
-        return BookJobRunner(StoreBookRepository(deps.bookStore), coordinator, analyzer, coordinator, afterPage)
+        val priorityProvider = { priorityTarget.get()?.takeIf { it.first == bookId }?.second }
+        return BookJobRunner(StoreBookRepository(deps.bookStore), coordinator, analyzer, coordinator, afterPage, priorityPageProvider = priorityProvider)
     }
-
     private fun startForegroundCompat(notification: Notification) = ServiceCompat.startForeground(
         this, OcrNotificationFactory.NOTIFICATION_ID, notification,
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
@@ -123,7 +120,6 @@ class OcrForegroundService : Service() {
         runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
         wakeLock = null
     }
-
     companion object {
         const val ACTION_START_BOOK = "io.github.ahanafy41.waraqa.action.START_BOOK"
         const val ACTION_STOP_OCR = "io.github.ahanafy41.waraqa.action.STOP_OCR"
@@ -133,8 +129,11 @@ class OcrForegroundService : Service() {
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val MSG_TIMEOUT_AR = "توقف مؤقت — اضغط استئناف"
         private val mutableProgressFlow = MutableStateFlow(JobProgress())
+        private val priorityTarget = AtomicReference<Pair<String, Int>?>(null)
         val progressFlow: StateFlow<JobProgress> = mutableProgressFlow.asStateFlow()
-
+        fun requestPagePriority(bookId: String, pageNumber: Int) {
+            if (bookId.isNotBlank() && pageNumber >= 1) priorityTarget.set(bookId to pageNumber)
+        }
         fun startBookJob(context: Context, bookId: String, autoExportFormats: List<ExportFormat> = emptyList()) {
             val intent = Intent(context, OcrForegroundService::class.java).apply {
                 action = ACTION_START_BOOK
