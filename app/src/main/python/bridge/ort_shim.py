@@ -96,7 +96,7 @@ def _read_output_tensor(bridge, meta_obj) -> np.ndarray:
         single_view = memoryview(bridge.readRunOutputChunk(slot_index, 0, byte_length)).cast("B")
         if len(single_view) != byte_length:
             raise RuntimeError("Unexpected short chunk from OrtBridge.readRunOutputChunk")
-        return np.frombuffer(bytearray(single_view), dtype=target_dtype).reshape(shape)
+        return np.frombuffer(single_view, dtype=target_dtype).copy().reshape(shape)
     output_buf = bytearray(byte_length)
     offset = 0
     while offset < byte_length:

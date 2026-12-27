@@ -108,8 +108,8 @@ class ImageInputSource(private val context: Context) {
     }
 
     companion object {
-        const val MAX_IMAGE_DIM: Int = 2400
-        private const val JPEG_QUALITY: Int = 95
+        const val MAX_IMAGE_DIM: Int = 1800
+        private const val JPEG_QUALITY: Int = 90
         private const val PAGE_FILE_PATTERN: String = "page_%04d.jpg"
         private const val ERR_DECODE_AR: String = "تعذّر قراءة الصورة؛ تأكد من أنها صورة صالحة."
         private const val ERR_EMPTY_BATCH_AR: String = "يرجى اختيار صورة واحدة على الأقل."

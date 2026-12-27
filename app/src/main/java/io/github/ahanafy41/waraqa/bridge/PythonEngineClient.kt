@@ -5,9 +5,9 @@ import android.os.Process
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -24,8 +24,9 @@ class PythonEngineClient(
     private val context: Context,
     private val ortBridge: OrtBridge,
 ) {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val ocrDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val ocrDispatcher: CoroutineDispatcher = Executors.newSingleThreadExecutor { task ->
+        Thread(task, WORKER_THREAD_NAME).apply { isDaemon = true }
+    }.asCoroutineDispatcher()
     private val ocrMutex: Mutex = Mutex()
     private var initialized: Boolean = false
     private var activeLayoutPath: String? = null
@@ -83,7 +84,7 @@ class PythonEngineClient(
     }
 
     private fun applyWorkerThreadPriority() {
-        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) }
+        runCatching { Process.setThreadPriority(OCR_THREAD_NICE) }
     }
 
     private fun ensurePythonInitialized(requestedLayoutPath: String?): Python {
@@ -119,5 +120,7 @@ class PythonEngineClient(
         private const val FN_EXPORT_BOOK: String = "export_book"
         private const val FN_CLEAR_CACHE: String = "clear_model_cache"
         private const val DEFAULT_LAYOUT_FILE: String = "layout.onnx"
+        private const val WORKER_THREAD_NAME: String = "waraqa-ocr-worker"
+        private const val OCR_THREAD_NICE: Int = Process.THREAD_PRIORITY_DEFAULT + 2
     }
 }

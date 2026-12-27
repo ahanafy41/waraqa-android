@@ -31,11 +31,35 @@ class QuickImageViewModel(
     private val cacheDir: File, private val audioCuePlayer: AudioCuePlayer? = null,
 ) : ViewModel() {
 
-    private val mutableUiState = MutableStateFlow(buildInitialState())
+    private val mutableUiState = MutableStateFlow(QuickImageUiState())
     val uiState: StateFlow<QuickImageUiState> = mutableUiState.asStateFlow()
+    @Volatile
+    private var initialConfigLoaded = false
 
-    fun refreshModelReadiness() = settingsStore.load().let { cfg ->
-        mutableUiState.update { it.copy(hasMandatoryModels = ModelManifest.hasMandatoryModels(modelsDir), announceBlockRoles = cfg.announceBlockRoles) }
+    init {
+        refreshModelReadiness()
+    }
+
+    fun refreshModelReadiness() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cfg = settingsStore.load()
+            val ready = ModelManifest.hasMandatoryModels(modelsDir)
+            val applyDefaults = !initialConfigLoaded
+            initialConfigLoaded = true
+            mutableUiState.update { current ->
+                if (applyDefaults) {
+                    current.copy(
+                        fullPage = cfg.fullPage,
+                        autoCrop = !cfg.noCrop,
+                        splitLines = !cfg.noSplit,
+                        hasMandatoryModels = ready,
+                        announceBlockRoles = cfg.announceBlockRoles,
+                    )
+                } else {
+                    current.copy(hasMandatoryModels = ready, announceBlockRoles = cfg.announceBlockRoles)
+                }
+            }
+        }
     }
 
     fun setFullPage(enabled: Boolean) = mutableUiState.update { it.copy(fullPage = enabled) }
@@ -44,12 +68,16 @@ class QuickImageViewModel(
     fun fullExtractedText(): String = mutableUiState.value.lines.joinToString("\n") { it.text }
 
     fun readImage(sourceUri: Uri) {
-        if (!ModelManifest.hasMandatoryModels(modelsDir)) {
-            return mutableUiState.update { it.copy(hasMandatoryModels = false, statusMessage = ERR_MODELS_MISSING_AR) }
-        }
         if (mutableUiState.value.isProcessing) return
-        mutableUiState.update { it.copy(isProcessing = true, statusMessage = MSG_READING_AR, hasMandatoryModels = true) }
-        viewModelScope.launch(Dispatchers.IO) { executeQuickRead(sourceUri) }
+        mutableUiState.update { it.copy(isProcessing = true, statusMessage = MSG_READING_AR) }
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!ModelManifest.hasMandatoryModels(modelsDir)) {
+                mutableUiState.update { it.copy(isProcessing = false, hasMandatoryModels = false, statusMessage = ERR_MODELS_MISSING_AR) }
+                return@launch
+            }
+            mutableUiState.update { it.copy(hasMandatoryModels = true) }
+            executeQuickRead(sourceUri)
+        }
     }
 
     private suspend fun executeQuickRead(sourceUri: Uri) {
@@ -79,10 +107,6 @@ class QuickImageViewModel(
         JSON_CODEC.decodeFromString(UiPage.serializer(), rawEnvelope).also { page ->
             if (!page.ok) throw IllegalStateException(page.message?.takeIf { it.isNotBlank() } ?: ERR_READ_FAILED_AR)
         }
-
-    private fun buildInitialState(): QuickImageUiState = settingsStore.load().let { cfg ->
-        QuickImageUiState(fullPage = cfg.fullPage, autoCrop = !cfg.noCrop, splitLines = !cfg.noSplit, hasMandatoryModels = ModelManifest.hasMandatoryModels(modelsDir), announceBlockRoles = cfg.announceBlockRoles)
-    }
 
     class Factory(
         private val imageInputSource: ImageInputSource, private val pythonEngineClient: PythonEngineClient,

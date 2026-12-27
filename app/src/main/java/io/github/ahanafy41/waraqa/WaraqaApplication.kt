@@ -59,7 +59,7 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
         val shouldEvictLayout = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
         if (shouldEvictLayout) {
-            ortBridge.releaseLayoutSession()
+            appScope.launch(Dispatchers.IO) { runCatching { ortBridge.releaseLayoutSession() } }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             appScope.launch { runCatching { pythonEngineClient.clearModelCache() } }

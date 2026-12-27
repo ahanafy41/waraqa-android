@@ -4,6 +4,8 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
+import io.github.ahanafy41.waraqa.domain.PathSanitizer
+import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -11,8 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 object OrtSessionFactory {
     private const val MIN_INTRA_THREADS = 2
-    private const val MAX_INTRA_THREADS = 6
-    private const val RESERVED_UI_CORES = 2
+    private const val MAX_INTRA_THREADS = 4
+    private const val CORE_DIVISOR = 2
     private const val DEFAULT_INTER_THREADS = 1
     private const val MIN_LOG_LEVEL = 0
     private const val DEFAULT_LOG_LEVEL = 3
@@ -29,9 +31,11 @@ object OrtSessionFactory {
     private const val VALUE_DISABLED = "0"
     private const val VALUE_ENABLED = "1"
     private const val ARENA_SHRINK_CPU = "cpu:0"
+    private const val OPT_CACHE_DIR = ".ort_opt_cache"
+    private const val OPT_CACHE_SUFFIX = ".ort120.opt.onnx"
 
     fun computeIntraOpThreads(availableCores: Int = Runtime.getRuntime().availableProcessors()): Int =
-        minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, availableCores - RESERVED_UI_CORES))
+        minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, availableCores / CORE_DIVISOR))
 
     fun mapOptLevel(optCode: Int): OrtSession.SessionOptions.OptLevel = when (optCode) {
         OPT_NO_CODE -> OrtSession.SessionOptions.OptLevel.NO_OPT
@@ -40,22 +44,55 @@ object OrtSessionFactory {
         else -> OrtSession.SessionOptions.OptLevel.ALL_OPT
     }
 
+    internal fun resolveOptimizedCacheFile(modelPath: String): File? {
+        if (modelPath.isBlank() || modelPath.contains('\u0000') || modelPath.contains("..")) return null
+        val sourceFile = File(modelPath)
+        val parentDir = sourceFile.parentFile ?: return null
+        val cacheDir = File(parentDir, OPT_CACHE_DIR)
+        val candidate = File(cacheDir, "${sourceFile.name}$OPT_CACHE_SUFFIX")
+        return runCatching { PathSanitizer.requireInsideDir(cacheDir, candidate) }.getOrNull()
+    }
+
     fun createSession(env: OrtEnvironment, modelPath: String, optionsJson: String): OrtSession {
         val parsed = runCatching { Json.parseToJsonElement(optionsJson).jsonObject }.getOrNull()
         val rawLogLevel = parsed?.get(KEY_LOG_SEVERITY)?.jsonPrimitive?.intOrNull ?: DEFAULT_LOG_LEVEL
         val logLevel = rawLogLevel.coerceIn(MIN_LOG_LEVEL, MAX_LOG_LEVEL)
-        val optCode = parsed?.get(KEY_GRAPH_OPT)?.jsonPrimitive?.intOrNull ?: OPT_DEFAULT_CODE
-        return OrtSession.SessionOptions().use { opts ->
-            opts.setIntraOpNumThreads(computeIntraOpThreads())
-            opts.setInterOpNumThreads(DEFAULT_INTER_THREADS)
-            opts.setSessionLogLevel(OrtLoggingLevel.mapFromInt(logLevel))
-            opts.setOptimizationLevel(mapOptLevel(optCode))
-            opts.setCPUArenaAllocator(true)
-            opts.setMemoryPatternOptimization(false)
-            opts.addConfigEntry(CFG_ALLOW_SPINNING, VALUE_DISABLED)
-            opts.addConfigEntry(CFG_DENORMAL_ZERO, VALUE_ENABLED)
-            env.createSession(modelPath, opts)
+        val optLevel = mapOptLevel(parsed?.get(KEY_GRAPH_OPT)?.jsonPrimitive?.intOrNull ?: OPT_DEFAULT_CODE)
+        val cacheFile = if (optLevel != OrtSession.SessionOptions.OptLevel.NO_OPT) resolveOptimizedCacheFile(modelPath) else null
+        if (cacheFile != null && isValidCache(cacheFile, File(modelPath))) {
+            runCatching { return openConfiguredSession(env, cacheFile.absolutePath, logLevel, OrtSession.SessionOptions.OptLevel.NO_OPT, null) }
+            runCatching { cacheFile.delete() }
         }
+        val writableCache = prepareWritableCachePath(cacheFile)
+        return openConfiguredSession(env, modelPath, logLevel, optLevel, writableCache)
+    }
+
+    private fun openConfiguredSession(
+        env: OrtEnvironment,
+        modelPath: String,
+        logLevel: Int,
+        optLevel: OrtSession.SessionOptions.OptLevel,
+        optimizedOutPath: String?,
+    ): OrtSession = OrtSession.SessionOptions().use { opts ->
+        opts.setIntraOpNumThreads(computeIntraOpThreads())
+        opts.setInterOpNumThreads(DEFAULT_INTER_THREADS)
+        opts.setSessionLogLevel(OrtLoggingLevel.mapFromInt(logLevel))
+        opts.setOptimizationLevel(optLevel)
+        opts.setCPUArenaAllocator(true)
+        opts.setMemoryPatternOptimization(false)
+        opts.addConfigEntry(CFG_ALLOW_SPINNING, VALUE_DISABLED)
+        opts.addConfigEntry(CFG_DENORMAL_ZERO, VALUE_ENABLED)
+        if (optimizedOutPath != null) opts.setOptimizedModelFilePath(optimizedOutPath)
+        env.createSession(modelPath, opts)
+    }
+
+    private fun isValidCache(cacheFile: File, sourceFile: File): Boolean =
+        cacheFile.isFile && cacheFile.length() > 0L && cacheFile.lastModified() >= sourceFile.lastModified()
+
+    private fun prepareWritableCachePath(cacheFile: File?): String? {
+        if (cacheFile == null) return null
+        val parent = cacheFile.parentFile ?: return null
+        return if (parent.isDirectory || parent.mkdirs()) cacheFile.absolutePath else null
     }
 
     fun runSession(
