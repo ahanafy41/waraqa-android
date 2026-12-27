@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.MemoryPolicy
 import io.github.ahanafy41.waraqa.domain.OcrConfig
 import io.github.ahanafy41.waraqa.models.ModelManifest
+import io.github.ahanafy41.waraqa.ui.components.AccessibleButton
 import io.github.ahanafy41.waraqa.ui.components.AccessibleCheckboxRow
 import io.github.ahanafy41.waraqa.ui.components.SectionHeading
 
@@ -23,10 +24,13 @@ private const val MIN_RADIO_HEIGHT_DP = 48
 fun OcrEnginePrefsSection(
     config: OcrConfig,
     onUpdateConfig: ((OcrConfig) -> OcrConfig) -> Unit,
+    hasInt8Model: Boolean = false,
+    onPresetNotice: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
         SectionHeading(text = "إعدادات المحرك والدقة والذاكرة")
+        PresetButtonsBlock(hasInt8Model, onUpdateConfig, onPresetNotice)
         RecognizerChoiceGroup(
             selectedFile = config.recognizerFile,
             onSelect = { file -> onUpdateConfig { it.copy(recognizerFile = file) } },
@@ -37,6 +41,26 @@ fun OcrEnginePrefsSection(
             onSelect = { policy -> onUpdateConfig { it.copy(memoryPolicy = policy) } },
         )
     }
+}
+
+@Composable
+private fun PresetButtonsBlock(hasInt8Model: Boolean, onUpdateConfig: ((OcrConfig) -> OcrConfig) -> Unit, onPresetNotice: (String) -> Unit) {
+    AccessibleButton(
+        label = "وضع القراءة السريعة (بدون تحليل التخطيط)",
+        onClick = {
+            onUpdateConfig { applyFastReadingPreset(it, hasInt8Model) }
+            onPresetNotice(fastPresetNoticeAr(hasInt8Model))
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    AccessibleButton(
+        label = "الوضع التراثي الكامل (أعلى دقة)",
+        onClick = {
+            onUpdateConfig(::applyFullTurathPreset)
+            onPresetNotice(FULL_PRESET_NOTICE_AR)
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

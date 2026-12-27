@@ -35,6 +35,7 @@ class BookJobRunner(
     private val onAfterPage: (MemoryPolicy) -> Unit = {},
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val priorityPageProvider: () -> Int? = { null },
+    private val onPageTiming: (Int, Long, Long, Long) -> Unit = { _, _, _, _ -> },
 ) {
     suspend fun runBook(
         bookId: String, config: OcrConfig, engineConfigJson: String, autoExportFormats: List<ExportFormat> = emptyList(),
@@ -76,11 +77,15 @@ class BookJobRunner(
         bookMeta: BookMeta, pageNumber: Int, engineConfigJson: String, memoryPolicy: MemoryPolicy, isCancelled: () -> Boolean,
     ): String? {
         var stagedImage: File? = null
+        val startMs = clockMillis()
         return try {
             stagedImage = pageRenderer.renderPage(bookMeta, pageNumber)
+            val renderDoneMs = clockMillis()
             val rawEnvelope = pageAnalyzer.analyzePage(stagedImage.absolutePath, pageNumber, engineConfigJson)
+            val analyzeDoneMs = clockMillis()
             parseEnvelopeError(rawEnvelope)?.let { return it }
             bookRepository.savePageJson(bookMeta.bookId, pageNumber, rawEnvelope)
+            runCatching { onPageTiming(pageNumber, renderDoneMs - startMs, analyzeDoneMs - renderDoneMs, analyzeDoneMs - startMs) }
             null
         } catch (exc: CancellationException) {
             if (isCancelled()) OUTCOME_CANCELLED else throw exc

@@ -27,7 +27,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, modifier: Modifier = Modifier) 
         contentPadding = PaddingValues(16.dp),
         modifier = modifier.fillMaxSize(),
     ) {
-        addCoreSettingsSections(uiState, localNotice, viewModel)
+        addCoreSettingsSections(uiState, localNotice, viewModel) { localNotice = it }
         addSecondarySettingsSections(uiState, viewModel, context) { localNotice = it }
     }
 }
@@ -36,6 +36,7 @@ private fun LazyListScope.addCoreSettingsSections(
     uiState: SettingsUiState,
     localNotice: String,
     viewModel: SettingsViewModel,
+    onNotice: (String) -> Unit,
 ) {
     item { SectionHeading(text = "الإعدادات") }
     item { ThrottledStatusBanner(message = localNotice.ifBlank { uiState.statusMessage }) }
@@ -53,7 +54,12 @@ private fun LazyListScope.addCoreSettingsSections(
         )
     }
     item { HorizontalDivider() }
-    item { OcrEnginePrefsSection(config = uiState.config, onUpdateConfig = viewModel::updateConfig) }
+    item {
+        OcrEnginePrefsSection(
+            config = uiState.config, onUpdateConfig = viewModel::updateConfig,
+            hasInt8Model = hasInstalledInt8Model(uiState.models, uiState.installedIds), onPresetNotice = onNotice,
+        )
+    }
 }
 
 private fun LazyListScope.addSecondarySettingsSections(

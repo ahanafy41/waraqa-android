@@ -37,13 +37,7 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
 
     val bookExportCoordinator: BookExportCoordinator by lazy {
         BookExportCoordinator(
-            bookStore = bookStore,
-            pythonClient = pythonEngineClient,
-            pdfRenderBridge = pdfRenderBridge,
-            imageInputSource = imageInputSource,
-            cacheDir = cacheDir,
-            modelsDir = modelsDir,
-            arabicFontPath = arabicFontPath,
+            bookStore, pythonEngineClient, pdfRenderBridge, imageInputSource, cacheDir, modelsDir, arabicFontPath,
         )
     }
     val manifestData: ManifestData by lazy { ModelManifest.load(this) }
@@ -53,9 +47,10 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { ensureBundledArabicFont() }
-        runCatching { cleanOrphanCacheFiles() }
-        appScope.launch { runCatching { pythonEngineClient.initialize() } }
+        appScope.launch(Dispatchers.IO) {
+            runCatching { ensureBundledArabicFont() }
+            runCatching { cleanOrphanCacheFiles() }
+        }
     }
 
     override fun onTrimMemory(level: Int) {

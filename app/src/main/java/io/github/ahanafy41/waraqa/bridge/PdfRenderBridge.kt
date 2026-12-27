@@ -139,7 +139,7 @@ class PdfRenderBridge(private val context: Context) {
         private const val MAX_RENDER_DIM: Float = 1800f
         private const val JPEG_QUALITY: Int = 90
         private const val PNG_QUALITY: Int = 100
-        private const val COPY_BUFFER_BYTES: Int = 65_536
+        private const val COPY_BUFFER_BYTES: Int = 262_144
         private const val ERR_PASSWORD_AR: String = "هذا الملف محمي بكلمة مرور ولا يمكن فتحه حالياً."
         private const val ERR_CORRUPT_AR: String = "تعذّر قراءة ملف PDF؛ قد يكون تالفاً أو غير مدعوم."
         private const val ERR_INVALID_PAGE_AR: String = "رقم الصفحة المطلوب خارج نطاق صفحات الملف."

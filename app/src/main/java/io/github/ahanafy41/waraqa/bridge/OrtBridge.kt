@@ -73,7 +73,7 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
             for (idx in inputNames.indices) {
                 inputMap[inputNames[idx]] = codec.buildInputTensor(env, idx, inputDtypes[idx], shapes[idx])
             }
-            val ortResult = runSession(activeSession, inputMap, outputNames)
+            val ortResult = OrtSessionFactory.runSession(activeSession, inputMap, outputNames, shrinkArena = entry.isLayoutRole)
             ortResult.use { result -> extractOutputs(result, outputNames) }
         } finally {
             inputMap.values.forEach { runCatching { it.close() } }
@@ -82,9 +82,6 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
             }
         }
     }
-
-    private fun runSession(session: OrtSession, inputMap: Map<String, OnnxTensor>, outputNames: Array<String>?): OrtSession.Result =
-        if (outputNames.isNullOrEmpty()) session.run(inputMap) else session.run(inputMap, outputNames.toCollection(LinkedHashSet()))
 
     private fun extractOutputs(result: OrtSession.Result, outputNames: Array<String>?): Array<OrtOutputMeta> {
         if (outputNames.isNullOrEmpty()) {
@@ -107,40 +104,9 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
         entry.session = null
     }
 
-    private fun createOrtSession(modelPath: String, optionsJson: String): OrtSession {
-        val parsed = runCatching { Json.parseToJsonElement(optionsJson).jsonObject }.getOrNull()
-        val halfCores = Runtime.getRuntime().availableProcessors() / 2
-        val intraThreads = if (memoryGuard.isLowRamTier()) LOW_RAM_INTRA_THREADS else minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, halfCores))
-        val logLevel = (parsed?.get("log_severity_level")?.jsonPrimitive?.intOrNull ?: DEFAULT_LOG_LEVEL).coerceIn(0, MAX_LOG_LEVEL)
-        val optCode = parsed?.get("graph_optimization_level")?.jsonPrimitive?.intOrNull ?: OPT_DEFAULT_CODE
-        return OrtSession.SessionOptions().use { opts ->
-            opts.setIntraOpNumThreads(intraThreads)
-            opts.setInterOpNumThreads(DEFAULT_INTER_THREADS)
-            opts.setSessionLogLevel(OrtLoggingLevel.mapFromInt(logLevel))
-            opts.setOptimizationLevel(mapOptLevel(optCode))
-            opts.setCPUArenaAllocator(false)
-            opts.setMemoryPatternOptimization(false)
-            env.createSession(modelPath, opts)
-        }
-    }
-
-    private fun mapOptLevel(optCode: Int): OrtSession.SessionOptions.OptLevel = when (optCode) {
-        0 -> OrtSession.SessionOptions.OptLevel.NO_OPT
-        1 -> OrtSession.SessionOptions.OptLevel.BASIC_OPT
-        2 -> OrtSession.SessionOptions.OptLevel.EXTENDED_OPT
-        else -> OrtSession.SessionOptions.OptLevel.BASIC_OPT
-    }
+    private fun createOrtSession(modelPath: String, optionsJson: String): OrtSession =
+        OrtSessionFactory.createSession(env, modelPath, optionsJson)
 
     private fun parseShapes(shapesJson: String): List<LongArray> =
         Json.parseToJsonElement(shapesJson).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.long }.toLongArray() }
-
-    companion object {
-        private const val LOW_RAM_INTRA_THREADS = 2
-        private const val MIN_INTRA_THREADS = 2
-        private const val MAX_INTRA_THREADS = 3
-        private const val DEFAULT_INTER_THREADS = 1
-        private const val DEFAULT_LOG_LEVEL = 3
-        private const val MAX_LOG_LEVEL = 4
-        private const val OPT_DEFAULT_CODE = 99
-    }
 }

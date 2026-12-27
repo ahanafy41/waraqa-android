@@ -33,7 +33,7 @@ class PythonEngineClient(
     suspend fun initialize(layoutModelPath: String? = null) {
         ocrMutex.withLock {
             withContext(ocrDispatcher) {
-                lowerThreadPriority()
+                applyWorkerThreadPriority()
                 ensurePythonInitialized(layoutModelPath)
             }
         }
@@ -57,21 +57,15 @@ class PythonEngineClient(
         configJson: String,
         renderCallback: PageRenderCallback?,
     ): String = runSerialized(configJson) { py ->
-        py.getModule(FACADE_MODULE).callAttr(
-            FN_EXPORT_BOOK,
-            bookDir,
-            outDir,
-            title,
-            formatsJson,
-            configJson,
-            renderCallback,
-        ).toString()
+        py.getModule(FACADE_MODULE)
+            .callAttr(FN_EXPORT_BOOK, bookDir, outDir, title, formatsJson, configJson, renderCallback)
+            .toString()
     }
 
     suspend fun clearModelCache() {
         ocrMutex.withLock {
             withContext(ocrDispatcher) {
-                lowerThreadPriority()
+                applyWorkerThreadPriority()
                 if (!initialized) return@withContext
                 Python.getInstance().getModule(FACADE_MODULE).callAttr(FN_CLEAR_CACHE)
             }
@@ -82,14 +76,14 @@ class PythonEngineClient(
         val layoutPath = resolveLayoutPath(configJson)
         return ocrMutex.withLock {
             withContext(ocrDispatcher) {
-                lowerThreadPriority()
+                applyWorkerThreadPriority()
                 block(ensurePythonInitialized(layoutPath))
             }
         }
     }
 
-    private fun lowerThreadPriority() {
-        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+    private fun applyWorkerThreadPriority() {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) }
     }
 
     private fun ensurePythonInitialized(requestedLayoutPath: String?): Python {

@@ -34,19 +34,16 @@ class SettingsViewModel(
     private val mutableUiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<SettingsUiState> = mutableUiState.asStateFlow()
     private var lastReportedBucket: Int = -1
-
     init {
         viewModelScope.launch {
             WorkManager.getInstance(appContext).getWorkInfosForUniqueWorkFlow(ModelDownloadWorker.UNIQUE_WORK_NAME)
                 .collect { infos -> handleDownloadWorkInfos(infos) }
         }
     }
-
     fun updateConfig(transform: (OcrConfig) -> OcrConfig) = mutableUiState.update { it.copy(config = settingsStore.update(transform)) }
     fun downloadAllModels() = enqueueModelIds(manifest.models.map { it.id }, "بدأ تحميل جميع نماذج القراءة...")
     fun downloadSingleModel(descriptor: ModelDescriptor) = enqueueModelIds(listOf(descriptor.id), "بدأ تحميل ${descriptor.roleLabelAr}...")
     fun buildDiagnosticsFile(): File = fileOps.buildDiagnosticsFile(scanInstalledIds())
-
     fun cancelDownloads() {
         WorkManager.getInstance(appContext).cancelUniqueWork(ModelDownloadWorker.UNIQUE_WORK_NAME)
         mutableUiState.update { it.copy(isDownloading = false, activeDownloadModelId = null, activeDownloadText = "", statusMessage = "تم إلغاء التحميل.") }
@@ -121,12 +118,20 @@ class SettingsViewModel(
         mutableUiState.update { it.copy(isDownloading = true, activeDownloadModelId = modelId, activeDownloadText = "جارٍ تحميل $label ($percent%)", statusMessage = banner) }
     }
 
-    private fun refreshInstalledModels(notice: String) = mutableUiState.update {
-        it.copy(installedIds = scanInstalledIds(), hasMandatoryModels = ModelManifest.hasMandatoryModels(modelsDir), isDownloading = false, activeDownloadModelId = null, activeDownloadText = "", statusMessage = notice)
+    private fun refreshInstalledModels(notice: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val installed = scanInstalledIds()
+            mutableUiState.update { it.copy(installedIds = installed, hasMandatoryModels = hasMandatoryFromIds(installed), isDownloading = false, activeDownloadModelId = null, activeDownloadText = "", statusMessage = notice) }
+        }
     }
-
+    private fun hasMandatoryFromIds(installed: Set<String>): Boolean {
+        val files = manifest.models.filter { it.id in installed }.map { it.localFileName }.toSet()
+        return ModelManifest.LINES_FILE in files && (ModelManifest.FP16_FILE in files || ModelManifest.INT8_FILE in files)
+    }
     private fun scanInstalledIds(): Set<String> = manifest.models.filter { ModelManifest.isModelInstalled(modelsDir, it) }.map { it.id }.toSet()
-    private fun buildInitialState(): SettingsUiState = SettingsUiState(settingsStore.load(), manifest.models, scanInstalledIds(), ModelManifest.hasMandatoryModels(modelsDir))
+    private fun buildInitialState(): SettingsUiState = scanInstalledIds().let { installed ->
+        SettingsUiState(settingsStore.load(), manifest.models, installed, hasMandatoryFromIds(installed))
+    }
 
     class Factory(
         private val appContext: Context, private val settingsStore: SettingsStore, private val manifest: ManifestData,

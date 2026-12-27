@@ -64,8 +64,7 @@ class OcrForegroundService : Service() {
         val bookId = intent.getStringExtra(EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() } ?: return stopSelf()
         val formats = intent.getStringArrayListExtra(EXTRA_EXPORT_FORMATS).orEmpty()
             .mapNotNull { key -> ExportFormat.entries.find { it.wireKey == key } }
-        val meta = deps.bookStore.loadMeta(bookId)
-        startForegroundCompat(notificationFactory.buildProgressNotification(meta?.title.orEmpty(), meta?.completedPages ?: 0, meta?.totalPages ?: 0))
+        startForegroundCompat(notificationFactory.buildProgressNotification("", 0, 0))
         notificationFactory.cancelResultNotification()
         timedOut.set(false)
         cancelRequested.set(false)
@@ -100,9 +99,9 @@ class OcrForegroundService : Service() {
     private fun createJobRunner(deps: OcrServiceDependencies, bookId: String): BookJobRunner {
         val coordinator = BookExportCoordinator(deps.bookStore, deps.pythonEngineClient, deps.pdfRenderBridge, deps.imageInputSource, cacheDir, deps.modelsDir, deps.arabicFontPath)
         val analyzer = PageAnalyzer { path, page, cfg -> deps.pythonEngineClient.analyzePage(path, page, cfg) }
-        val afterPage: (MemoryPolicy) -> Unit = { policy -> if (deps.memoryGuard.shouldEvictLayoutAfterPage(policy)) deps.ortBridge.releaseLayoutSession() }
         val priorityProvider = { priorityTarget.get()?.takeIf { it.first == bookId }?.second }
-        return BookJobRunner(StoreBookRepository(deps.bookStore), coordinator, analyzer, coordinator, afterPage, priorityPageProvider = priorityProvider)
+        val timingLogger = OcrTimingLogger(filesDir)
+        return BookJobRunner(StoreBookRepository(deps.bookStore), coordinator, analyzer, coordinator, priorityPageProvider = priorityProvider, onPageTiming = timingLogger::record)
     }
     private fun startForegroundCompat(notification: Notification) = ServiceCompat.startForeground(
         this, OcrNotificationFactory.NOTIFICATION_ID, notification,

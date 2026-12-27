@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import io.github.ahanafy41.waraqa.BuildConfig
 import io.github.ahanafy41.waraqa.bridge.MemoryGuard
 import io.github.ahanafy41.waraqa.domain.PathSanitizer
+import io.github.ahanafy41.waraqa.service.OcrTimingLogger
 import io.github.ahanafy41.waraqa.update.InAppUpdateInstaller
 import java.io.File
 import java.io.FileOutputStream
@@ -34,7 +35,7 @@ internal class SettingsFileOps(
     fun buildDiagnosticsFile(installedIds: Set<String>): File {
         val diagDir = File(File(filesDir, EXPORTS_DIR), DIAGNOSTICS_DIR).apply { mkdirs() }
         val diagFile = PathSanitizer.requireInsideDir(diagDir, File(diagDir, DIAGNOSTICS_FILE))
-        val report = listOf(
+        val baseLines = listOf(
             "app=io.github.ahanafy41.waraqa",
             "versionName=${BuildConfig.VERSION_NAME}",
             "versionCode=${BuildConfig.VERSION_CODE}",
@@ -42,8 +43,10 @@ internal class SettingsFileOps(
             "device=${Build.MANUFACTURER} ${Build.MODEL}",
             "lowRamTier=${memoryGuard.isLowRamTier()}",
             "installedModels=${installedIds.sorted().joinToString(",")}",
-        ).joinToString("\n")
-        diagFile.writeText(report, Charsets.UTF_8)
+        )
+        val timingLines = OcrTimingLogger(filesDir).readTailLines()
+        val reportLines = if (timingLines.isEmpty()) baseLines else baseLines + TIMINGS_SECTION_HEADER + timingLines
+        diagFile.writeText(reportLines.joinToString("\n"), Charsets.UTF_8)
         return diagFile
     }
 
@@ -63,5 +66,6 @@ internal class SettingsFileOps(
         private const val EXPORTS_DIR = "exports"
         private const val DIAGNOSTICS_DIR = "diagnostics"
         private const val DIAGNOSTICS_FILE = "waraqa-diagnostics.txt"
+        private const val TIMINGS_SECTION_HEADER = "--- ocr-timings ---"
     }
 }

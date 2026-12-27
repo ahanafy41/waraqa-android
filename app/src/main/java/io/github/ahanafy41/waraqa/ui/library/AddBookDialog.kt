@@ -1,9 +1,7 @@
 package io.github.ahanafy41.waraqa.ui.library
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -19,6 +17,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.*
 import io.github.ahanafy41.waraqa.ui.components.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 private const val MAX_PDF_PAGES_BOUND = 100_000
 private const val MIN_ROW_HEIGHT_DP = 48
@@ -27,22 +27,21 @@ private const val MIME_IMAGE = "image/*"
 private const val ERR_NO_SOURCE_AR = "يرجى اختيار ملف PDF أو صور صفحات أولاً."
 private const val ERR_NO_TITLE_AR = "يرجى إدخال عنوان للكتاب."
 
-private class AddBookFormState(prefilledPdfUri: Uri?, initialTitle: String, defaultFormats: List<ExportFormat>) {
+private class AddBookFormState(prefilledPdfUri: Uri?, defaultFormats: List<ExportFormat>) {
     var sourceUris by mutableStateOf(listOfNotNull(prefilledPdfUri))
     var isPdf by mutableStateOf(prefilledPdfUri != null)
-    var title by mutableStateOf(initialTitle)
+    var title by mutableStateOf("")
     var pageRangeExpr by mutableStateOf("")
     var autoExport by mutableStateOf(false)
     var selectedFormats by mutableStateOf(defaultFormats.toSet())
     var errorMessage by mutableStateOf<String?>(null)
+    var isResolvingSource by mutableStateOf(false)
 
-    fun applyPicked(context: Context, uris: List<Uri>, pdfSource: Boolean) {
-        if (uris.isEmpty()) return
-        uris.forEach { uri -> takeReadPermission(context, uri) }
+    fun beginSourceSelection(uris: List<Uri>, pdfSource: Boolean) {
         sourceUris = uris
         isPdf = pdfSource
-        if (title.isBlank()) title = resolveDisplayTitle(context, uris.first())
         errorMessage = null
+        isResolvingSource = true
     }
 
     fun toggleFormat(format: ExportFormat, checked: Boolean) {
@@ -60,30 +59,45 @@ private class AddBookFormState(prefilledPdfUri: Uri?, initialTitle: String, defa
 
 @Composable
 fun AddBookDialog(
-    prefilledPdfUri: Uri? = null,
-    defaultExportFormats: List<ExportFormat> = emptyList(),
-    onDismiss: () -> Unit,
-    onConfirm: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit,
+    prefilledPdfUri: Uri? = null, defaultExportFormats: List<ExportFormat> = emptyList(),
+    onDismiss: () -> Unit, onConfirm: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit,
 ) {
     val context = LocalContext.current
-    val form = remember(prefilledPdfUri) {
-        AddBookFormState(prefilledPdfUri, prefilledPdfUri?.let { resolveDisplayTitle(context, it) }.orEmpty(), defaultExportFormats)
+    val scope = rememberCoroutineScope()
+    val form = remember(prefilledPdfUri) { AddBookFormState(prefilledPdfUri, defaultExportFormats) }
+    LaunchedEffect(prefilledPdfUri) {
+        val initialUri = prefilledPdfUri ?: return@LaunchedEffect
+        form.isResolvingSource = true
+        resolveAndApplyTitle(context, form, listOf(initialUri))
     }
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) form.applyPicked(context, listOf(uri), pdfSource = true)
+        if (uri != null) applyPickedSelection(scope, context, form, listOf(uri), pdfSource = true)
     }
     val imagesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        form.applyPicked(context, uris, pdfSource = false)
+        applyPickedSelection(scope, context, form, uris, pdfSource = false)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { SectionHeading(text = "إضافة كتاب جديد") },
         text = { AddBookFormFields(form, { pdfPicker.launch(arrayOf(MIME_PDF)) }, { imagesPicker.launch(arrayOf(MIME_IMAGE)) }) },
-        confirmButton = { AccessibleButton(label = "بدء القراءة والتحويل", onClick = { submitAddBook(form, onConfirm) }) },
+        confirmButton = { AccessibleButton(label = "بدء القراءة والتحويل", enabled = !form.isResolvingSource, onClick = { submitAddBook(form, onConfirm) }) },
         dismissButton = { AccessibleButton(label = "إلغاء", onClick = onDismiss) },
     )
 }
 
+private fun applyPickedSelection(scope: CoroutineScope, context: Context, form: AddBookFormState, uris: List<Uri>, pdfSource: Boolean) {
+    if (uris.isEmpty()) return
+    form.beginSourceSelection(uris, pdfSource)
+    scope.launch { resolveAndApplyTitle(context, form, uris) }
+}
+private suspend fun resolveAndApplyTitle(context: Context, form: AddBookFormState, uris: List<Uri>) {
+    try {
+        val resolved = resolvePickedSourceTitle(context, uris)
+        if (form.sourceUris == uris && form.title.isBlank()) form.title = resolved
+    } finally {
+        if (form.sourceUris == uris) form.isResolvingSource = false
+    }
+}
 private fun submitAddBook(form: AddBookFormState, onConfirm: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit) {
     val issue = form.validate()
     if (issue != null) return run { form.errorMessage = issue }
@@ -111,10 +125,9 @@ private fun AddBookFormFields(form: AddBookFormState, onPickPdf: () -> Unit, onP
 
 @Composable
 private fun AutoExportToggleBlock(form: AddBookFormState) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = MIN_ROW_HEIGHT_DP.dp).toggleable(form.autoExport, role = Role.Switch) { form.autoExport = it },
-    ) {
+    val toggleModifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = MIN_ROW_HEIGHT_DP.dp)
+        .toggleable(form.autoExport, role = Role.Switch) { form.autoExport = it }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = toggleModifier) {
         Text(text = "تصدير تلقائي بعد انتهاء التحويل", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Switch(checked = form.autoExport, onCheckedChange = null)
     }
@@ -122,17 +135,4 @@ private fun AutoExportToggleBlock(form: AddBookFormState) {
     ExportFormat.entries.forEach { fmt ->
         AccessibleCheckboxRow(label = fmt.labelAr, checked = fmt in form.selectedFormats, onCheckedChange = { form.toggleFormat(fmt, it) })
     }
-}
-
-private fun takeReadPermission(context: Context, uri: Uri) {
-    runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-}
-
-private fun resolveDisplayTitle(context: Context, uri: Uri): String {
-    val rawName = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
-        }
-    }.getOrNull().orEmpty()
-    return PathSanitizer.sanitizeName(rawName.substringBeforeLast('.', rawName), fallbackPrefix = "كتاب")
 }
