@@ -45,22 +45,18 @@ fun OcrEnginePrefsSection(
 
 @Composable
 private fun PresetButtonsBlock(hasInt8Model: Boolean, onUpdateConfig: ((OcrConfig) -> OcrConfig) -> Unit, onPresetNotice: (String) -> Unit) {
-    AccessibleButton(
-        label = "وضع القراءة السريعة (بدون تحليل التخطيط)",
-        onClick = {
-            onUpdateConfig { applyFastReadingPreset(it, hasInt8Model) }
-            onPresetNotice(fastPresetNoticeAr(hasInt8Model))
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    AccessibleButton(
-        label = "الوضع التراثي الكامل (أعلى دقة)",
-        onClick = {
-            onUpdateConfig(::applyFullTurathPreset)
-            onPresetNotice(FULL_PRESET_NOTICE_AR)
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    AccessibleButton(label = "وضع القراءة السريعة (بدون تحليل التخطيط)", onClick = {
+        onUpdateConfig { applyFastReadingPreset(it, hasInt8Model) }
+        onPresetNotice(fastPresetNoticeAr(hasInt8Model))
+    }, modifier = Modifier.fillMaxWidth())
+    AccessibleButton(label = "الوضع المتوازن (تخطيط تراثي + v1-int8)", onClick = {
+        onUpdateConfig { applyBalancedPreset(it, hasInt8Model) }
+        onPresetNotice(balancedPresetNoticeAr(hasInt8Model))
+    }, modifier = Modifier.fillMaxWidth())
+    AccessibleButton(label = "الوضع التراثي الكامل (أعلى دقة)", onClick = {
+        onUpdateConfig(::applyFullTurathPreset)
+        onPresetNotice(FULL_PRESET_NOTICE_AR)
+    }, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable

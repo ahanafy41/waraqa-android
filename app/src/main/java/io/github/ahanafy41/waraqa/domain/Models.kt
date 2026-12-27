@@ -86,7 +86,7 @@ data class OcrConfig(
     val useLayout: Boolean = true,
     val useTables: Boolean = true,
     val useCouplets: Boolean = true,
-    val noEnglish: Boolean = false,
+    val noEnglish: Boolean = true,
     val memoryPolicy: MemoryPolicy = MemoryPolicy.AUTO,
     val pageBreaks: Boolean = true,
     val pageSeparator: String = "--- ص {page} ---",

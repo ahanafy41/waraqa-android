@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -38,14 +39,20 @@ fun AccessibleButton(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
+    val customDesc = contentDesc != label
+    val buttonModifier = if (customDesc) {
+        modifier
             .defaultMinSize(minWidth = MIN_TOUCH_TARGET_DP.dp, minHeight = MIN_TOUCH_TARGET_DP.dp)
-            .semantics { contentDescription = contentDesc },
-    ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+            .semantics { contentDescription = contentDesc }
+    } else {
+        modifier.defaultMinSize(minWidth = MIN_TOUCH_TARGET_DP.dp, minHeight = MIN_TOUCH_TARGET_DP.dp)
+    }
+    Button(onClick = onClick, enabled = enabled, modifier = buttonModifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = if (customDesc) Modifier.clearAndSetSemantics {} else Modifier,
+        )
     }
 }
 

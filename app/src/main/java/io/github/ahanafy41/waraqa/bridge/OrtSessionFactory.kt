@@ -11,7 +11,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 object OrtSessionFactory {
     private const val MIN_INTRA_THREADS = 2
-    private const val MAX_INTRA_THREADS = 4
+    private const val MAX_INTRA_THREADS = 6
+    private const val RESERVED_UI_CORES = 2
     private const val DEFAULT_INTER_THREADS = 1
     private const val MIN_LOG_LEVEL = 0
     private const val DEFAULT_LOG_LEVEL = 3
@@ -30,7 +31,7 @@ object OrtSessionFactory {
     private const val ARENA_SHRINK_CPU = "cpu:0"
 
     fun computeIntraOpThreads(availableCores: Int = Runtime.getRuntime().availableProcessors()): Int =
-        minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, availableCores / 2))
+        minOf(MAX_INTRA_THREADS, maxOf(MIN_INTRA_THREADS, availableCores - RESERVED_UI_CORES))
 
     fun mapOptLevel(optCode: Int): OrtSession.SessionOptions.OptLevel = when (optCode) {
         OPT_NO_CODE -> OrtSession.SessionOptions.OptLevel.NO_OPT

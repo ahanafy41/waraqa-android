@@ -9,8 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.BookMeta
 import io.github.ahanafy41.waraqa.domain.BookStatus
@@ -90,7 +88,7 @@ private fun BookItemCard(
     val canResume = book.status != BookStatus.COMPLETED && book.completedPages < book.totalPages
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(12.dp)) {
-            Text(text = summary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { contentDescription = summary })
+            Text(text = summary, style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 AccessibleButton("فتح القارئ", "فتح القارئ لكتاب ${book.title}", { onOpenReader(book.bookId) }, modifier = Modifier.weight(1f))
                 if (canResume) {

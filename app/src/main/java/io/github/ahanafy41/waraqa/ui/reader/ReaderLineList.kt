@@ -16,7 +16,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.UiBlock
 import io.github.ahanafy41.waraqa.domain.UiPage
@@ -117,7 +117,7 @@ private fun buildLineSemanticsModifier(
     .onFocusChanged { focusState -> if (focusState.isFocused) onLineFocused(row.flatIndex) }
     .focusable()
     .clickable(onClickLabel = ACTION_COPY_LINE_AR) { onLineFocused(row.flatIndex); onCopyLine(row.text) }
-    .semantics(mergeDescendants = true) {
+    .clearAndSetSemantics {
         contentDescription = spokenText
         customActions = listOf(CustomAccessibilityAction(ACTION_COPY_LINE_AR) { onCopyLine(row.text); true })
     }

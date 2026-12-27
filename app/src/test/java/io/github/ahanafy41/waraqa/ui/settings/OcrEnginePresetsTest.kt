@@ -44,6 +44,17 @@ class OcrEnginePresetsTest {
     }
 
     @Test
+    fun applyBalancedPresetKeepsLayoutWithInt8WhenInstalled() {
+        val balanced = applyBalancedPreset(OcrConfig(useLayout = false), hasInt8Model = true)
+
+        assertEquals(ModelManifest.INT8_FILE, balanced.recognizerFile)
+        assertTrue(balanced.useLayout)
+        assertTrue(balanced.useTables)
+        assertTrue(balanced.useCouplets)
+        assertTrue(balancedPresetNoticeAr(hasInt8Model = true).contains("v1-int8"))
+    }
+
+    @Test
     fun applyFullTurathPresetRestoresFp16AndAuxiliaryModels() {
         val fastConfig = applyFastReadingPreset(OcrConfig(), hasInt8Model = true)
         val restored = applyFullTurathPreset(fastConfig)

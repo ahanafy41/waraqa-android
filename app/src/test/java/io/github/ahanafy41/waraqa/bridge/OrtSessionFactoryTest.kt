@@ -7,13 +7,13 @@ import org.junit.Test
 class OrtSessionFactoryTest {
 
     @Test
-    fun computeIntraOpThreadsClampsHalfCoresBetweenTwoAndFour() {
+    fun computeIntraOpThreadsReservesTwoUiCoresWithinTwoAndSix() {
         assertEquals(2, OrtSessionFactory.computeIntraOpThreads(1))
         assertEquals(2, OrtSessionFactory.computeIntraOpThreads(2))
         assertEquals(2, OrtSessionFactory.computeIntraOpThreads(4))
-        assertEquals(3, OrtSessionFactory.computeIntraOpThreads(6))
-        assertEquals(4, OrtSessionFactory.computeIntraOpThreads(8))
-        assertEquals(4, OrtSessionFactory.computeIntraOpThreads(12))
+        assertEquals(4, OrtSessionFactory.computeIntraOpThreads(6))
+        assertEquals(6, OrtSessionFactory.computeIntraOpThreads(8))
+        assertEquals(6, OrtSessionFactory.computeIntraOpThreads(12))
     }
 
     @Test
