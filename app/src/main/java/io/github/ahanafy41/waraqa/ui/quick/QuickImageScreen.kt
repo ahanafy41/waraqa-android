@@ -11,9 +11,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -32,11 +30,8 @@ private const val DEFAULT_EXPORT_FILENAME = "waraqa_quick_image.txt"
 
 @Composable
 fun QuickImageScreen(
-    viewModel: QuickImageViewModel,
-    sharedImageUri: Uri? = null,
-    onSharedImageConsumed: () -> Unit = {},
-    onOpenModelSetup: () -> Unit,
-    modifier: Modifier = Modifier,
+    viewModel: QuickImageViewModel, sharedImageUri: Uri? = null, onSharedImageConsumed: () -> Unit = {},
+    onOpenModelSetup: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -49,40 +44,51 @@ fun QuickImageScreen(
         if (uri != null) localNotice = saveTextToSafUri(context, viewModel.fullExtractedText(), uri)
     }
     LaunchedEffect(Unit) { viewModel.refreshModelReadiness() }
-    LaunchedEffect(sharedImageUri) {
-        if (sharedImageUri != null) { localNotice = ""; viewModel.readImage(sharedImageUri); onSharedImageConsumed() }
-    }
-    LaunchedEffect(uiState.resultGeneration) {
-        if (uiState.resultGeneration > 0 && uiState.lines.isNotEmpty()) runCatching { firstLineFocus.requestFocus() }
-    }
-    QuickImageBody(
-        uiState = uiState, bannerText = localNotice.ifBlank { uiState.statusMessage }, firstLineFocus = firstLineFocus,
-        onOpenModelSetup = onOpenModelSetup, onPickImage = { imagePicker.launch(arrayOf(MIME_IMAGE)) },
-        onFullPageChange = viewModel::setFullPage, onAutoCropChange = viewModel::setAutoCrop, onSplitLinesChange = viewModel::setSplitLines,
-        onCopyLine = { text -> localNotice = copyToClipboard(context, text, "تم نسخ السطر") },
-        onCopyAll = { localNotice = copyToClipboard(context, viewModel.fullExtractedText(), "تم نسخ النص كله") },
-        onSaveTxt = { saveTxtPicker.launch(DEFAULT_EXPORT_FILENAME) }, modifier = modifier,
+    LaunchedEffect(sharedImageUri) { if (sharedImageUri != null) { localNotice = ""; viewModel.readImage(sharedImageUri); onSharedImageConsumed() } }
+    LaunchedEffect(uiState.resultGeneration) { if (uiState.resultGeneration > 0 && uiState.lines.isNotEmpty()) runCatching { firstLineFocus.requestFocus() } }
+    QuickImageScaffold(
+        uiState, localNotice.ifBlank { uiState.statusMessage }, firstLineFocus, onOpenModelSetup, { imagePicker.launch(arrayOf(MIME_IMAGE)) },
+        viewModel::setFullPage, viewModel::setAutoCrop, viewModel::setSplitLines,
+        { text -> localNotice = copyToClipboard(context, text, "تم نسخ السطر") },
+        { localNotice = copyToClipboard(context, viewModel.fullExtractedText(), "تم نسخ النص كله") },
+        { saveTxtPicker.launch(DEFAULT_EXPORT_FILENAME) }, modifier,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QuickImageBody(
+private fun QuickImageScaffold(
     uiState: QuickImageUiState, bannerText: String, firstLineFocus: FocusRequester,
     onOpenModelSetup: () -> Unit, onPickImage: () -> Unit, onFullPageChange: (Boolean) -> Unit,
     onAutoCropChange: (Boolean) -> Unit, onSplitLinesChange: (Boolean) -> Unit,
     onCopyLine: (String) -> Unit, onCopyAll: () -> Unit, onSaveTxt: () -> Unit, modifier: Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.fillMaxSize().padding(16.dp)) {
-        SectionHeading(text = "قراءة صورة سريعة")
-        QuickActionHeader(uiState, onOpenModelSetup, onPickImage)
-        AccessibleCheckboxRow("معاملة الصورة كصفحة كاملة", uiState.fullPage, onFullPageChange)
-        AccessibleCheckboxRow("قص الهوامش تلقائياً", uiState.autoCrop, onAutoCropChange)
-        AccessibleCheckboxRow("تقسيم السطور المتعددة", uiState.splitLines, onSplitLinesChange)
-        ThrottledStatusBanner(message = bannerText)
-        QuickResultsList(uiState.lines, uiState.announceBlockRoles, firstLineFocus, onCopyLine, Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            AccessibleButton("نسخ النص كله", onClick = onCopyAll, enabled = uiState.lines.isNotEmpty(), modifier = Modifier.weight(1f))
-            AccessibleButton("حفظ كملف نصي", onClick = onSaveTxt, enabled = uiState.lines.isNotEmpty(), modifier = Modifier.weight(1f))
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("قراءة صورة سريعة", style = MaterialTheme.typography.headlineSmall) }) },
+        bottomBar = { if (uiState.lines.isNotEmpty()) QuickExportBar(onCopyAll, onSaveTxt) },
+        modifier = modifier.fillMaxSize(),
+    ) { innerPadding ->
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            QuickActionHeader(uiState, onOpenModelSetup, onPickImage)
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    AccessibleCheckboxRow("معاملة الصورة كصفحة كاملة", uiState.fullPage, onFullPageChange)
+                    AccessibleCheckboxRow("قص الهوامش تلقائياً", uiState.autoCrop, onAutoCropChange)
+                    AccessibleCheckboxRow("تقسيم السطور المتعددة", uiState.splitLines, onSplitLinesChange)
+                }
+            }
+            ThrottledStatusBanner(message = bannerText)
+            QuickResultsList(uiState.lines, uiState.announceBlockRoles, firstLineFocus, onCopyLine, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun QuickExportBar(onCopyAll: () -> Unit, onSaveTxt: () -> Unit) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            AccessibleTonalButton("نسخ النص كله", onClick = onCopyAll, modifier = Modifier.weight(1f))
+            AccessibleButton("حفظ كملف نصي", onClick = onSaveTxt, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -106,7 +112,7 @@ private fun QuickResultsList(
     onCopyLine: (String) -> Unit, modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) {
-        Text(text = "اختر صورة لاستخراج نصها سطراً بسطر.", style = MaterialTheme.typography.bodyMedium, modifier = modifier.padding(top = 8.dp))
+        Text(text = "اختر صورة لاستخراج نصها سطراً بسطر.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(top = 8.dp))
         return
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
@@ -115,11 +121,11 @@ private fun QuickResultsList(
             val lineModifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = MIN_LINE_HEIGHT_DP.dp)
                 .then(if (row.flatIndex == 0) Modifier.focusRequester(firstLineFocus) else Modifier)
                 .focusable().clickable(onClickLabel = ACTION_COPY_LINE_AR) { onCopyLine(row.text) }
-                .semantics(mergeDescendants = true) {
+                .clearAndSetSemantics {
                     contentDescription = spoken
                     customActions = listOf(CustomAccessibilityAction(ACTION_COPY_LINE_AR) { onCopyLine(row.text); true })
                 }
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small, modifier = lineModifier) {
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, shape = MaterialTheme.shapes.small, modifier = lineModifier) {
                 Text(text = spoken, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(12.dp))
             }
         }

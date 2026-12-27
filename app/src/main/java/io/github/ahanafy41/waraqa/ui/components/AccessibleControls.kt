@@ -3,30 +3,23 @@ package io.github.ahanafy41.waraqa.ui.components
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
 private const val MIN_TOUCH_TARGET_DP = 48
 private const val CUE_VOLUME_PERCENT = 80
 private const val CUE_DURATION_MS = 150
+
+private fun buildButtonModifier(modifier: Modifier, label: String, contentDesc: String): Modifier {
+    val sized = modifier.defaultMinSize(minWidth = MIN_TOUCH_TARGET_DP.dp, minHeight = MIN_TOUCH_TARGET_DP.dp)
+    return if (contentDesc != label) sized.semantics { contentDescription = contentDesc } else sized
+}
 
 @Composable
 fun AccessibleButton(
@@ -37,34 +30,64 @@ fun AccessibleButton(
     modifier: Modifier = Modifier,
 ) {
     val customDesc = contentDesc != label
-    val buttonModifier = if (customDesc) {
-        modifier
-            .defaultMinSize(minWidth = MIN_TOUCH_TARGET_DP.dp, minHeight = MIN_TOUCH_TARGET_DP.dp)
-            .semantics { contentDescription = contentDesc }
-    } else {
-        modifier.defaultMinSize(minWidth = MIN_TOUCH_TARGET_DP.dp, minHeight = MIN_TOUCH_TARGET_DP.dp)
-    }
-    Button(onClick = onClick, enabled = enabled, modifier = buttonModifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = if (customDesc) Modifier.clearAndSetSemantics {} else Modifier,
-        )
+    Button(onClick = onClick, enabled = enabled, modifier = buildButtonModifier(modifier, label, contentDesc)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, modifier = if (customDesc) Modifier.clearAndSetSemantics {} else Modifier)
     }
 }
 
 @Composable
-fun SectionHeading(
-    text: String,
+fun AccessibleTonalButton(
+    label: String,
+    contentDesc: String = label,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val customDesc = contentDesc != label
+    FilledTonalButton(onClick = onClick, enabled = enabled, modifier = buildButtonModifier(modifier, label, contentDesc)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, modifier = if (customDesc) Modifier.clearAndSetSemantics {} else Modifier)
+    }
+}
+
+@Composable
+fun AccessibleOutlinedButton(
+    label: String,
+    contentDesc: String = label,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val customDesc = contentDesc != label
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = buildButtonModifier(modifier, label, contentDesc)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, modifier = if (customDesc) Modifier.clearAndSetSemantics {} else Modifier)
+    }
+}
+
+@Composable
+fun AccessibleDangerButton(
+    label: String,
+    contentDesc: String = label,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val customDesc = contentDesc != label
+    val colors = ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.error,
+        contentColor = MaterialTheme.colorScheme.onError,
+    )
+    Button(onClick = onClick, enabled = enabled, colors = colors, modifier = buildButtonModifier(modifier, label, contentDesc)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, modifier = if (customDesc) Modifier.clearAndSetSemantics {} else Modifier)
+    }
+}
+
+@Composable
+fun SectionHeading(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.headlineSmall,
+        style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.onBackground,
-        modifier = modifier
-            .padding(vertical = 4.dp)
-            .semantics { heading() },
+        modifier = modifier.padding(vertical = 4.dp).semantics { heading() },
     )
 }
 
@@ -90,12 +113,10 @@ fun AccessibleCheckboxRow(
 }
 
 class AudioCuePlayer(context: Context) {
-    private val audioManager: AudioManager? =
-        context.applicationContext.getSystemService(AudioManager::class.java)
+    private val audioManager: AudioManager? = context.applicationContext.getSystemService(AudioManager::class.java)
     private var toneGenerator: ToneGenerator? = null
 
     fun playSuccess() = playTone(ToneGenerator.TONE_PROP_ACK)
-
     fun playError() = playTone(ToneGenerator.TONE_PROP_NACK)
 
     @Synchronized

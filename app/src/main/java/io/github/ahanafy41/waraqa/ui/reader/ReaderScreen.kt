@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,7 +36,7 @@ fun ReaderScreen(
     LaunchedEffect(uiState.currentPageNumber) {
         listState.scrollToItem(uiState.focusedLineIndex.coerceAtLeast(0))
     }
-    ReaderMainColumn(uiState, listState, localBanner, viewModel, onBack, { localBanner = it }, { showJumpDialog = true }, { showExportSheet = true }, modifier)
+    ReaderScaffoldBody(uiState, listState, localBanner, viewModel, onBack, { localBanner = it }, { showJumpDialog = true }, { showExportSheet = true }, modifier)
     ReaderModals(
         uiState, defaultExportFormats, showJumpDialog, showExportSheet,
         onDismissJump = { showJumpDialog = false },
@@ -56,7 +57,7 @@ private fun KeepScreenOnEffect(keepScreenOn: Boolean) {
 }
 
 @Composable
-private fun ReaderMainColumn(
+private fun ReaderScaffoldBody(
     uiState: ReaderUiState, listState: LazyListState, localBanner: String, viewModel: ReaderViewModel,
     onBack: () -> Unit, onBanner: (String) -> Unit, onOpenJump: () -> Unit, onOpenExport: () -> Unit, modifier: Modifier,
 ) {
@@ -64,15 +65,28 @@ private fun ReaderMainColumn(
     val scope = rememberCoroutineScope()
     val rows = remember(uiState.activePage, uiState.hideRunningHeaders) { flattenUiPageLines(uiState.activePage, uiState.hideRunningHeaders) }
     val isProcessing = uiState.bookMeta?.status == BookStatus.RUNNING || uiState.bookMeta?.status == BookStatus.QUEUED
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.fillMaxSize().padding(16.dp)) {
-        ReaderControlsBar(
-            currentPage = uiState.currentPageNumber, totalPages = uiState.bookMeta?.totalPages ?: 1, isProcessing = isProcessing,
-            onBack = onBack, onPreviousPage = { onBanner(""); viewModel.previousPage() }, onNextPage = { onBanner(""); viewModel.nextPage() },
-            onOpenJumpDialog = onOpenJump,
-            onJumpNextLandmark = { onBanner(jumpToNextLandmark(viewModel, uiState.focusedLineIndex, scope, listState)) },
-            onCopyPage = { onBanner(copyTextToClipboard(context, viewModel.fullPageText(), "تم نسخ الصفحة كاملة")) },
-            onOpenExportSheet = onOpenExport,
-        )
+    val totalPages = uiState.bookMeta?.totalPages ?: 1
+    Scaffold(
+        topBar = {
+            ReaderTopBar(
+                uiState.bookMeta?.title.orEmpty(), uiState.currentPageNumber, totalPages, isProcessing, onBack, onOpenJump,
+                { onBanner(jumpToNextLandmark(viewModel, uiState.focusedLineIndex, scope, listState)) },
+                { onBanner(copyTextToClipboard(context, viewModel.fullPageText(), "تم نسخ الصفحة كاملة")) }, onOpenExport,
+            )
+        },
+        bottomBar = { ReaderBottomPaginationBar(uiState.currentPageNumber, totalPages, isProcessing, { onBanner(""); viewModel.previousPage() }, { onBanner(""); viewModel.nextPage() }) },
+        modifier = modifier.fillMaxSize(),
+    ) { innerPadding ->
+        ReaderPageContent(uiState, rows, listState, localBanner, viewModel, context, onBanner, Modifier.padding(innerPadding))
+    }
+}
+
+@Composable
+private fun ReaderPageContent(
+    uiState: ReaderUiState, rows: List<ReaderLineRow>, listState: LazyListState, localBanner: String,
+    viewModel: ReaderViewModel, context: Context, onBanner: (String) -> Unit, modifier: Modifier,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         ThrottledStatusBanner(message = localBanner.ifBlank { uiState.statusMessage })
         ReaderLineList(
             rows = rows, focusedLineIndex = uiState.focusedLineIndex, announceBlockRoles = uiState.announceBlockRoles,
