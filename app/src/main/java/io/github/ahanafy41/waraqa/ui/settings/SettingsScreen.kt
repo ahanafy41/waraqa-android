@@ -100,9 +100,18 @@ private fun UpdatesSubScreen(uiState: SettingsUiState, viewModel: SettingsViewMo
     AppUpdateSection(
         uiState.config, uiState.updateStatus, uiState.isCheckingUpdate, uiState.isDownloadingUpdate, viewModel::updateConfig,
         viewModel::checkForUpdates,
-        { update -> viewModel.downloadAndInstallUpdate(update) { intent -> onNotice(launchActivitySafely(context, intent, "تعذّر فتح مثبّت التحديث.")) } },
+        { update -> viewModel.downloadAndInstallUpdate(update) { apk -> onNotice(launchApkInstallerSafely(context, viewModel.updateInstaller, apk)) } },
         { onNotice(shareDiagnosticsFile(context, viewModel.buildDiagnosticsFile())) }, viewModel::clearDiagnostics,
     )
+    uiState.updateDownload?.let { dlState ->
+        UpdateDownloadDialog(
+            state = dlState,
+            onCancelDownload = viewModel::cancelUpdateDownload,
+            onInstallNow = { apk -> onNotice(launchApkInstallerSafely(context, viewModel.updateInstaller, apk)) },
+            onOpenPermissionSettings = { onNotice(openUnknownAppsSettings(context)) },
+            onDismiss = viewModel::dismissUpdateDialog,
+        )
+    }
 }
 
 private fun shareDiagnosticsFile(context: Context, diagFile: File): String = runCatching {
@@ -115,6 +124,3 @@ private fun shareDiagnosticsFile(context: Context, diagFile: File): String = run
     context.startActivity(Intent.createChooser(shareIntent, "مشاركة سجل التشخيص"))
     ""
 }.getOrElse { "تعذّر مشاركة سجل التشخيص." }
-
-private fun launchActivitySafely(context: Context, intent: Intent, fallbackErrorAr: String): String =
-    runCatching { context.startActivity(intent); "" }.getOrElse { fallbackErrorAr }

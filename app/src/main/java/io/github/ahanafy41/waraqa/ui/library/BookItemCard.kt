@@ -3,7 +3,7 @@ package io.github.ahanafy41.waraqa.ui.library
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -71,7 +71,7 @@ private fun BookActionsMenu(
     onOpenReader: () -> Unit, onResumeBook: () -> Unit, onExportBook: () -> Unit, onRequestDelete: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(text = { Text("فتح القارئ") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) }, onClick = onOpenReader)
+        DropdownMenuItem(text = { Text("فتح القارئ") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, null) }, onClick = onOpenReader)
         if (canResume) {
             DropdownMenuItem(text = { Text("استئناف التحويل") }, leadingIcon = { Icon(Icons.Filled.PlayArrow, null) }, onClick = onResumeBook)
         }

@@ -1,7 +1,6 @@
 package io.github.ahanafy41.waraqa.ui.settings
 
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.net.Uri
 import androidx.lifecycle.*
 import androidx.work.WorkInfo
@@ -21,18 +20,19 @@ data class SettingsUiState(
     val installedIds: Set<String> = emptySet(), val hasMandatoryModels: Boolean = false,
     val isDownloading: Boolean = false, val activeDownloadModelId: String? = null, val activeDownloadText: String = "",
     val updateStatus: UpdateCheckResult? = null, val isCheckingUpdate: Boolean = false,
-    val isDownloadingUpdate: Boolean = false, val statusMessage: String = "",
+    val isDownloadingUpdate: Boolean = false, val updateDownload: UpdateDownloadState? = null, val statusMessage: String = "",
 )
 
 class SettingsViewModel(
     private val appContext: Context, private val settingsStore: SettingsStore, private val manifest: ManifestData,
     private val modelsDir: File, filesDir: File, memoryGuard: MemoryGuard,
-    private val updateChecker: InAppUpdateChecker, private val updateInstaller: InAppUpdateInstaller,
+    private val updateChecker: InAppUpdateChecker, internal val updateInstaller: InAppUpdateInstaller,
 ) : ViewModel() {
 
     private val fileOps = SettingsFileOps(appContext, filesDir, memoryGuard, updateInstaller)
     private val mutableUiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<SettingsUiState> = mutableUiState.asStateFlow()
+    private val updateCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastReportedBucket: Int = -1
     init {
         viewModelScope.launch {
@@ -48,22 +48,18 @@ class SettingsViewModel(
         WorkManager.getInstance(appContext).cancelUniqueWork(ModelDownloadWorker.UNIQUE_WORK_NAME)
         mutableUiState.update { it.copy(isDownloading = false, activeDownloadModelId = null, activeDownloadText = "", statusMessage = "تم إلغاء التحميل.") }
     }
-    fun deleteModel(descriptor: ModelDescriptor) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                ModelManifest.resolveModelFile(modelsDir, descriptor).delete()
-                PathSanitizer.requireInsideDir(modelsDir, File(modelsDir, "${descriptor.localFileName}.part")).delete()
-            }
-            refreshInstalledModels("تم حذف ${descriptor.roleLabelAr}.")
+    fun deleteModel(descriptor: ModelDescriptor) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            ModelManifest.resolveModelFile(modelsDir, descriptor).delete()
+            PathSanitizer.requireInsideDir(modelsDir, File(modelsDir, "${descriptor.localFileName}.part")).delete()
         }
+        refreshInstalledModels("تم حذف ${descriptor.roleLabelAr}.")
     }
-    fun importCustomOnnx(sourceUri: Uri, isLayout: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { fileOps.copyCustomModelFile(sourceUri, isLayout) }.onSuccess { targetFile ->
-                val updated = settingsStore.update { cfg -> if (isLayout) cfg.copy(customLayoutPath = targetFile.absolutePath) else cfg.copy(customModelPath = targetFile.absolutePath) }
-                mutableUiState.update { it.copy(config = updated, statusMessage = "تم استيراد النموذج المحلي ${targetFile.name} بنجاح.") }
-            }.onFailure { err -> mutableUiState.update { it.copy(statusMessage = err.message ?: "تعذّر استيراد ملف النموذج المحلي.") } }
-        }
+    fun importCustomOnnx(sourceUri: Uri, isLayout: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching { fileOps.copyCustomModelFile(sourceUri, isLayout) }.onSuccess { targetFile ->
+            val updated = settingsStore.update { cfg -> if (isLayout) cfg.copy(customLayoutPath = targetFile.absolutePath) else cfg.copy(customModelPath = targetFile.absolutePath) }
+            mutableUiState.update { it.copy(config = updated, statusMessage = "تم استيراد النموذج المحلي ${targetFile.name} بنجاح.") }
+        }.onFailure { err -> mutableUiState.update { it.copy(statusMessage = err.message ?: "تعذّر استيراد ملف النموذج المحلي.") } }
     }
     fun clearCustomOnnx(isLayout: Boolean) {
         updateConfig { cfg -> if (isLayout) cfg.copy(customLayoutPath = null) else cfg.copy(customModelPath = null) }
@@ -81,13 +77,20 @@ class SettingsViewModel(
             mutableUiState.update { it.copy(isCheckingUpdate = false, updateStatus = outcome, statusMessage = notice) }
         }
     }
-    fun downloadAndInstallUpdate(update: UpdateCheckResult.Available, onInstallIntent: (Intent) -> Unit) {
-        mutableUiState.update { it.copy(isDownloadingUpdate = true, statusMessage = "جارٍ تحميل التحديث والتحقق من بصمته...") }
+    fun cancelUpdateDownload() = updateCancelFlag.set(true)
+    fun dismissUpdateDialog() = mutableUiState.update { it.copy(updateDownload = null) }
+    fun downloadAndInstallUpdate(update: UpdateCheckResult.Available, onReadyToInstall: (File) -> Unit) {
+        updateCancelFlag.set(false)
+        mutableUiState.update { it.copy(isDownloadingUpdate = true, updateDownload = UpdateDownloadState(update.versionName, totalBytes = update.sizeBytes), statusMessage = "بدأ تحميل التحديث ${update.versionName}...") }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { updateInstaller.buildInstallIntent(appContext, updateInstaller.downloadVerifiedApk(update, update.sizeBytes)) }.onSuccess { installIntent ->
-                mutableUiState.update { it.copy(isDownloadingUpdate = false, statusMessage = "اكتمل التحقق من التحديث؛ جارٍ فتح المثبّت.") }
-                withContext(Dispatchers.Main) { onInstallIntent(installIntent) }
-            }.onFailure { err -> mutableUiState.update { it.copy(isDownloadingUpdate = false, statusMessage = err.message ?: "تعذّر تحميل التحديث.") } }
+            runCatching { downloadUpdateWithProgress(updateInstaller, update, { updateCancelFlag.get() }) { st -> mutableUiState.update { it.copy(updateDownload = st) } } }
+                .onSuccess { apk ->
+                    mutableUiState.update { it.copy(isDownloadingUpdate = false, updateDownload = UpdateDownloadState(update.versionName, update.sizeBytes, update.sizeBytes, 100, false, apk), statusMessage = "اكتمل التحقق من التحديث (100%).") }
+                    withContext(Dispatchers.Main) { onReadyToInstall(apk) }
+                }.onFailure { err ->
+                    val msg = if (updateCancelFlag.get()) "تم إلغاء تحميل التحديث." else (err.message ?: "تعذّر تحميل التحديث.")
+                    mutableUiState.update { it.copy(isDownloadingUpdate = false, updateDownload = UpdateDownloadState(update.versionName, isDownloading = false, errorMessageAr = msg), statusMessage = msg) }
+                }
         }
     }
     fun clearDiagnostics() {

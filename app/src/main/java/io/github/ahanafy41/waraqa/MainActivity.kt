@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,8 +33,8 @@ import io.github.ahanafy41.waraqa.ui.settings.SettingsViewModel
 import io.github.ahanafy41.waraqa.ui.theme.WaraqaTheme
 
 private enum class AppTab(val labelAr: String, val icon: ImageVector) {
-    LIBRARY("المكتبة", Icons.AutoMirrored.Filled.MenuBook),
-    QUICK_IMAGE("قراءة صورة", Icons.Filled.Image),
+    LIBRARY("المكتبة", Icons.Filled.Home),
+    QUICK_IMAGE("قراءة صورة", Icons.Filled.Search),
     SETTINGS("الإعدادات", Icons.Filled.Settings),
 }
 

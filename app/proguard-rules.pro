@@ -21,3 +21,9 @@
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
 }
+
+# Keep Chaquopy Python bridge and ONNX Runtime JNI classes.
+-keep class com.chaquo.** { *; }
+-dontwarn com.chaquo.**
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

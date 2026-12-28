@@ -5,11 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,11 +44,11 @@ fun SettingsHubList(
         contentPadding = PaddingValues(16.dp),
         modifier = modifier.fillMaxSize(),
     ) {
-        item { SettingsCategoryCard(SettingsDestination.MODELS.titleAr, modelsSubtitle, Icons.Filled.CloudDownload) { onOpenDestination(SettingsDestination.MODELS) } }
-        item { SettingsCategoryCard(SettingsDestination.OCR_ENGINE.titleAr, engineSubtitle, Icons.Filled.Speed) { onOpenDestination(SettingsDestination.OCR_ENGINE) } }
-        item { SettingsCategoryCard(SettingsDestination.READER.titleAr, readerSubtitle, Icons.AutoMirrored.Filled.MenuBook) { onOpenDestination(SettingsDestination.READER) } }
-        item { SettingsCategoryCard(SettingsDestination.EXPORT_QUICK.titleAr, exportSubtitle, Icons.Filled.Description) { onOpenDestination(SettingsDestination.EXPORT_QUICK) } }
-        item { SettingsCategoryCard(SettingsDestination.UPDATES.titleAr, "فحص التحديثات وسجل الأداء والتشخيص", Icons.Filled.SystemUpdate) { onOpenDestination(SettingsDestination.UPDATES) } }
+        item { SettingsCategoryCard(SettingsDestination.MODELS.titleAr, modelsSubtitle, Icons.Filled.Add) { onOpenDestination(SettingsDestination.MODELS) } }
+        item { SettingsCategoryCard(SettingsDestination.OCR_ENGINE.titleAr, engineSubtitle, Icons.Filled.Build) { onOpenDestination(SettingsDestination.OCR_ENGINE) } }
+        item { SettingsCategoryCard(SettingsDestination.READER.titleAr, readerSubtitle, Icons.Filled.Info) { onOpenDestination(SettingsDestination.READER) } }
+        item { SettingsCategoryCard(SettingsDestination.EXPORT_QUICK.titleAr, exportSubtitle, Icons.Filled.Share) { onOpenDestination(SettingsDestination.EXPORT_QUICK) } }
+        item { SettingsCategoryCard(SettingsDestination.UPDATES.titleAr, "فحص التحديثات وسجل الأداء والتشخيص", Icons.Filled.Refresh) { onOpenDestination(SettingsDestination.UPDATES) } }
     }
 }
 

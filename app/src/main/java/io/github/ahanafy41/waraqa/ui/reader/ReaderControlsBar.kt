@@ -3,11 +3,11 @@ package io.github.ahanafy41.waraqa.ui.reader
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -63,9 +63,9 @@ private fun ReaderToolsMenu(
     onJumpNextLandmark: () -> Unit, onCopyPage: () -> Unit, onOpenExportSheet: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(text = { Text("الانتقال إلى صفحة") }, leadingIcon = { Icon(Icons.Filled.FindInPage, null) }, onClick = onOpenJumpDialog)
-        DropdownMenuItem(text = { Text("القفز للعنوان أو الهامش التالي") }, leadingIcon = { Icon(Icons.Filled.BookmarkBorder, null) }, onClick = onJumpNextLandmark)
-        DropdownMenuItem(text = { Text("نسخ الصفحة كاملة") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = onCopyPage)
+        DropdownMenuItem(text = { Text("الانتقال إلى صفحة") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, onClick = onOpenJumpDialog)
+        DropdownMenuItem(text = { Text("القفز للعنوان أو الهامش التالي") }, leadingIcon = { Icon(Icons.Filled.Star, null) }, onClick = onJumpNextLandmark)
+        DropdownMenuItem(text = { Text("نسخ الصفحة كاملة") }, leadingIcon = { Icon(Icons.Filled.Edit, null) }, onClick = onCopyPage)
         DropdownMenuItem(text = { Text("تصدير الكتاب") }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = onOpenExportSheet)
     }
 }
