@@ -73,7 +73,13 @@ class MnnBridge(private val stageTimer: OrtStageTimer = OrtStageTimer()) {
         val rc = MnnNativeLib.nativeRun(handle)
         stageTimer.recordRun(entry.modelPath, (System.nanoTime() - startNs) / 1_000_000L)
         check(rc == 0) { "MNN runSession failed with code $rc" }
-        collectOutputs(handle, outputNames ?: MnnNativeLib.nativeGetOutputNames(handle))
+        val resolvedOutputs = outputNames ?: resolveOrderedOutputNames(handle, entry.modelPath)
+        collectOutputs(handle, resolvedOutputs)
+    }
+
+    private fun resolveOrderedOutputNames(handle: Long, modelPath: String): Array<String> {
+        val raw = MnnNativeLib.nativeGetOutputNames(handle)
+        return orderOutputNames(raw)
     }
 
     private fun copyInputToMnn(handle: Long, slot: Int, name: String, dtype: String, shape: IntArray) {
@@ -125,5 +131,15 @@ class MnnBridge(private val stageTimer: OrtStageTimer = OrtStageTimer()) {
     private fun evictLocked(entry: MnnEntry) {
         if (entry.handle != 0L) MnnNativeLib.nativeClose(entry.handle)
         entry.handle = 0L
+    }
+
+    companion object {
+        internal fun orderOutputNames(rawNames: Array<String>): Array<String> {
+            val byName = rawNames.toSet()
+            if ("logprobs" in byName && "lengths" in byName && rawNames.size == 2) {
+                return arrayOf("logprobs", "lengths")
+            }
+            return rawNames
+        }
     }
 }
