@@ -78,7 +78,7 @@ object OrtSessionFactory {
                     .also { onProviderSelected(OrtProviderConfigurator.labelForMode(providerMode, isLayoutRole)) }
             }
             onProviderSelected(OrtStageTimer.LABEL_CPU_FALLBACK)
-        } else {
+        } else if (!providerMode.name.startsWith("MNN_")) {
             onProviderSelected(OrtStageTimer.LABEL_CPU)
         }
         return openCpuSessionWithCache(env, modelPath, logLevel, optLevel, configuredThreads)

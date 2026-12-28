@@ -21,6 +21,8 @@ class OrtStageTimer {
         activeProviderLabel = label.ifBlank { LABEL_CPU }
     }
 
+    fun activeProvider(): String = lock.withLock { activeProviderLabel }
+
     fun recordRun(modelPath: String, durationMs: Long) = lock.withLock {
         val safeMs = durationMs.coerceAtLeast(0L)
         val key = extractModelStageKey(modelPath)

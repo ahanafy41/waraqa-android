@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.ExecutionProviderMode
 import io.github.ahanafy41.waraqa.domain.OcrConfig
 import io.github.ahanafy41.waraqa.models.MnnModelPack
+import io.github.ahanafy41.waraqa.models.ModelManifest
 import io.github.ahanafy41.waraqa.ui.components.AccessibleButton
 import io.github.ahanafy41.waraqa.ui.components.ThrottledStatusBanner
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,8 +28,8 @@ fun ExecutionProviderPrefsBlock(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val modelsDir = remember(context) { File(context.filesDir, "models") }
-    var mnnReady by remember { mutableStateOf(MnnModelPack.isInstalled(modelsDir)) }
+    val modelsDir = remember(context) { ModelManifest.resolveModelsDir(context.filesDir) }
+    var mnnReady by remember { mutableStateOf(MnnModelPack.migrateLegacyIfNeeded(context.filesDir, modelsDir)) }
     var isDownloadingMnn by remember { mutableStateOf(false) }
     var mnnNotice by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier.fillMaxWidth()) {
@@ -68,7 +68,7 @@ private fun ProviderRadioList(config: OcrConfig, onUpdateConfig: ((OcrConfig) ->
 private fun MnnPackActionBlock(mnnReady: Boolean, isDownloading: Boolean, notice: String, onDownload: () -> Unit) {
     val label = when {
         isDownloading -> "جارٍ تحميل نماذج MNN..."
-        mnnReady -> "نماذج MNN السريعة مثبتة (إعادة التحميل)"
+        mnnReady -> "نماذج MNN السريعة جاهزة ومفعلة (إعادة التحميل)"
         else -> "تحميل نماذج MNN السريعة (~25 ميجا)"
     }
     AccessibleButton(label = label, onClick = onDownload, enabled = !isDownloading, modifier = Modifier.fillMaxWidth())

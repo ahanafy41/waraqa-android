@@ -50,6 +50,7 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
         appScope.launch(Dispatchers.IO) {
             runCatching { ensureBundledArabicFont() }
             runCatching { cleanOrphanCacheFiles() }
+            runCatching { io.github.ahanafy41.waraqa.models.MnnModelPack.migrateLegacyIfNeeded(filesDir, modelsDir) }
         }
     }
 

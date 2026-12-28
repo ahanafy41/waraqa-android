@@ -14,10 +14,26 @@ object MnnModelPack {
 
     fun mnnDir(modelsDir: File): File = PathSanitizer.requireInsideDir(modelsDir, File(modelsDir, SUBDIR_NAME))
 
-    fun isInstalled(modelsDir: File): Boolean {
-        val dir = mnnDir(modelsDir)
-        return files.all { name -> File(dir, name).let { it.isFile && it.length() > 0L } }
+    fun migrateLegacyIfNeeded(filesDir: File, modelsDir: File): Boolean {
+        if (isInstalled(modelsDir)) return true
+        val legacyDir = PathSanitizer.requireInsideDir(filesDir, File(filesDir, "models/$SUBDIR_NAME"))
+        if (!isInstalledIn(legacyDir)) return false
+        val targetDir = mnnDir(modelsDir).apply { mkdirs() }
+        files.forEach { name ->
+            val src = File(legacyDir, name)
+            val dst = File(targetDir, name)
+            if (!src.renameTo(dst)) {
+                src.copyTo(dst, overwrite = true)
+                src.delete()
+            }
+        }
+        return isInstalled(modelsDir)
     }
+
+    fun isInstalled(modelsDir: File): Boolean = isInstalledIn(mnnDir(modelsDir))
+
+    private fun isInstalledIn(dir: File): Boolean =
+        files.all { name -> File(dir, name).let { it.isFile && it.length() > 0L } }
 
     fun downloadPack(
         modelsDir: File,

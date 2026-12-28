@@ -93,7 +93,8 @@ class QuickImageViewModel(
             val outcome = batchRunner.runBatch(sourceUris, effectiveCfg) { msg ->
                 mutableUiState.update { it.copy(statusMessage = msg) }
             }
-            mutableUiState.update { it.copy(isProcessing = false, lines = outcome.rows, statusMessage = outcome.summaryAr, resultGeneration = it.resultGeneration + 1) }
+            val engineTag = ortBridge.stageTimer.activeProvider()
+            mutableUiState.update { it.copy(isProcessing = false, lines = outcome.rows, statusMessage = "${outcome.summaryAr} [$engineTag]", resultGeneration = it.resultGeneration + 1) }
             if (effectiveCfg.audioCuesEnabled) {
                 if (outcome.hadFailures) audioCuePlayer?.playError() else audioCuePlayer?.playSuccess()
             }
