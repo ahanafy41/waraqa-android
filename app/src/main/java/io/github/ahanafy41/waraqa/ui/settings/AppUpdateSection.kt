@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -50,11 +53,14 @@ fun AppUpdateSection(
 private fun AppInfoAndDiagnosticsBlock(onShareDiagnostics: () -> Unit, onClearDiagnostics: () -> Unit) {
     val context = LocalContext.current
     val certFingerprint = remember(context) { resolveSigningFingerprint(context) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
     Text(text = "الإصدار الحالي: ${BuildConfig.VERSION_NAME} (رقم البناء ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyMedium)
     Text(text = "بصمة مفتاح التوقيع الدائم (SHA-256): $certFingerprint", style = MaterialTheme.typography.bodyMedium)
+    AccessibleButton(label = "عرض تقرير الأداء وسجل التشغيل", onClick = { showDiagnosticsDialog = true }, modifier = Modifier.fillMaxWidth())
     AccessibleButton(label = "مشاركة سجل التشخيص (بدون نصوص الكتب)", onClick = onShareDiagnostics, modifier = Modifier.fillMaxWidth())
     AccessibleButton(label = "مسح سجل التشخيص", onClick = onClearDiagnostics, modifier = Modifier.fillMaxWidth())
     Text(text = LICENSE_TEXT_AR, style = MaterialTheme.typography.bodyMedium)
+    if (showDiagnosticsDialog) DiagnosticsViewerDialog(onDismiss = { showDiagnosticsDialog = false })
 }
 
 @Composable

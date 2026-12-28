@@ -88,6 +88,8 @@ data class OcrConfig(
     val useCouplets: Boolean = true,
     val noEnglish: Boolean = true,
     val memoryPolicy: MemoryPolicy = MemoryPolicy.AUTO,
+    val intraOpThreads: Int = 0,
+    val enableRenderPipelining: Boolean = true,
     val pageBreaks: Boolean = true,
     val pageSeparator: String = "--- ص {page} ---",
     val defaultExportFormats: List<ExportFormat> = listOf(ExportFormat.DOCX, ExportFormat.TXT),

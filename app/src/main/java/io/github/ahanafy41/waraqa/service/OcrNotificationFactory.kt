@@ -11,8 +11,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.ahanafy41.waraqa.R
 import io.github.ahanafy41.waraqa.domain.*
+import io.github.ahanafy41.waraqa.ui.components.AudioCuePlayer
 
-class OcrNotificationFactory(private val context: Context) {
+class OcrNotificationFactory(
+    private val context: Context,
+    private val audioCuePlayer: AudioCuePlayer? = null,
+) {
     fun ensureChannel() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME_AR, NotificationManager.IMPORTANCE_LOW).apply {
@@ -47,7 +51,9 @@ class OcrNotificationFactory(private val context: Context) {
             else -> buildErrorNotification(outcome.bookTitle, outcome.messageAr)
         }
         notifySafely(RESULT_NOTIFICATION_ID, notice)
-        if (outcome.status == BookStatus.COMPLETED || outcome.status == BookStatus.ERROR) playCueIfAllowed(config)
+        if (outcome.status == BookStatus.COMPLETED || outcome.status == BookStatus.ERROR) {
+            playCueIfAllowed(outcome.status, config)
+        }
     }
 
     fun notifySafely(notificationId: Int, notification: Notification) {
@@ -56,17 +62,21 @@ class OcrNotificationFactory(private val context: Context) {
     }
     fun cancelResultNotification() = runCatching { NotificationManagerCompat.from(context).cancel(RESULT_NOTIFICATION_ID) }.let { Unit }
 
-    private fun playCueIfAllowed(config: OcrConfig) {
-        val audioManager = context.getSystemService(AudioManager::class.java) ?: return
-        if (audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-        if (config.audioCuesEnabled) runCatching { RingtoneManager.getRingtone(context.applicationContext, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))?.play() }
-        if (config.hapticsEnabled && ContextCompat.checkSelfPermission(context, Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED) {
-            runCatching {
-                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-                else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
-                vibrator?.vibrate(VibrationEffect.createOneShot(HAPTIC_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE))
-            }
+    private fun playCueIfAllowed(status: BookStatus, config: OcrConfig) {
+        val ringerMode = context.getSystemService(AudioManager::class.java)?.ringerMode ?: return
+        if (config.audioCuesEnabled && ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+            if (status == BookStatus.COMPLETED) audioCuePlayer?.playSuccess() else audioCuePlayer?.playError()
         }
+        val allowVibrate = ringerMode == AudioManager.RINGER_MODE_NORMAL || ringerMode == AudioManager.RINGER_MODE_VIBRATE
+        if (config.hapticsEnabled && allowVibrate && ContextCompat.checkSelfPermission(context, Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED) {
+            vibrateOnce()
+        }
+    }
+
+    private fun vibrateOnce() = runCatching {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
+        vibrator?.vibrate(VibrationEffect.createOneShot(HAPTIC_DURATION_MS, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
     private fun baseBuilder(title: String, body: String): NotificationCompat.Builder =

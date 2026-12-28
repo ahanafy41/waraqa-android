@@ -14,7 +14,15 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     private val registryLock = ReentrantReadWriteLock()
     private val sessions: MutableMap<Int, SessionEntry> = LinkedHashMap()
     private var nextSessionId: Int = 1
+    private var configuredIntraOpThreads: Int = 0
     @Volatile var activePolicy: MemoryPolicy = MemoryPolicy.AUTO
+
+    fun applyThreadConfig(threads: Int) = registryLock.write {
+        val normalized = threads.coerceAtLeast(0)
+        if (normalized == configuredIntraOpThreads) return@write
+        configuredIntraOpThreads = normalized
+        sessions.values.forEach { evictEntryLocked(it) }
+    }
 
     fun openSession(modelPath: String, optionsJson: String, isLayoutRole: Boolean): Int {
         require(modelPath.isNotBlank() && !modelPath.contains('\u0000') && !modelPath.contains("..")) { "Invalid ONNX model path." }
@@ -105,7 +113,7 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     }
 
     private fun createOrtSession(modelPath: String, optionsJson: String): OrtSession =
-        OrtSessionFactory.createSession(env, modelPath, optionsJson)
+        OrtSessionFactory.createSession(env, modelPath, optionsJson, configuredIntraOpThreads)
 
     private fun parseShapes(shapesJson: String): List<LongArray> =
         Json.parseToJsonElement(shapesJson).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.long }.toLongArray() }

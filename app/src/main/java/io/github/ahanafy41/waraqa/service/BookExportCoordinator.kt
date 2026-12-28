@@ -4,6 +4,7 @@ import android.net.Uri
 import io.github.ahanafy41.waraqa.bridge.*
 import io.github.ahanafy41.waraqa.domain.*
 import io.github.ahanafy41.waraqa.storage.*
+import io.github.ahanafy41.waraqa.ui.components.AudioCuePlayer
 import java.io.File
 import java.util.Locale
 import kotlinx.serialization.json.*
@@ -16,6 +17,7 @@ interface OcrServiceDependencies {
     val pythonEngineClient: PythonEngineClient
     val ortBridge: OrtBridge
     val memoryGuard: MemoryGuard
+    val audioCuePlayer: AudioCuePlayer
     val modelsDir: File
     val arabicFontPath: String
 }

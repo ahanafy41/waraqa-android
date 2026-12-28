@@ -40,6 +40,7 @@ fun OcrEnginePrefsSection(
             selectedPolicy = config.memoryPolicy,
             onSelect = { policy -> onUpdateConfig { it.copy(memoryPolicy = policy) } },
         )
+        CpuThreadsPrefsBlock(config = config, onUpdateConfig = onUpdateConfig)
     }
 }
 
@@ -124,7 +125,7 @@ private fun MemoryPolicyChoiceGroup(selectedPolicy: MemoryPolicy, onSelect: (Mem
 }
 
 @Composable
-private fun AccessibleRadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun AccessibleRadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

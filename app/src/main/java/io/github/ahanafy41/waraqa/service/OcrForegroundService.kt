@@ -7,7 +7,9 @@ import android.content.pm.ServiceInfo
 import android.os.*
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import io.github.ahanafy41.waraqa.bridge.OrtSessionFactory
 import io.github.ahanafy41.waraqa.domain.*
+import io.github.ahanafy41.waraqa.storage.RunMetricsStore
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -23,7 +25,8 @@ class OcrForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() {
         super.onCreate()
-        notificationFactory = OcrNotificationFactory(this).also { it.ensureChannel() }
+        val cues = (application as? OcrServiceDependencies)?.audioCuePlayer
+        notificationFactory = OcrNotificationFactory(this, cues).also { it.ensureChannel() }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -55,15 +58,11 @@ class OcrForegroundService : Service() {
         releaseWakeLock()
         super.onDestroy()
     }
-    private fun requestCancellation() {
-        cancelRequested.set(true)
-        activeJob?.cancel()
-    }
+    private fun requestCancellation() { cancelRequested.set(true); activeJob?.cancel() }
     private fun handleStartBook(intent: Intent) {
         val deps = application as? OcrServiceDependencies ?: return stopSelf()
         val bookId = intent.getStringExtra(EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() } ?: return stopSelf()
-        val formats = intent.getStringArrayListExtra(EXTRA_EXPORT_FORMATS).orEmpty()
-            .mapNotNull { key -> ExportFormat.entries.find { it.wireKey == key } }
+        val formats = intent.getStringArrayListExtra(EXTRA_EXPORT_FORMATS).orEmpty().mapNotNull { key -> ExportFormat.entries.find { it.wireKey == key } }
         startForegroundCompat(notificationFactory.buildProgressNotification("", 0, 0))
         notificationFactory.cancelResultNotification()
         timedOut.set(false)
@@ -74,6 +73,8 @@ class OcrForegroundService : Service() {
     private suspend fun executeBookJob(deps: OcrServiceDependencies, bookId: String, formats: List<ExportFormat>) {
         val config = deps.settingsStore.load()
         deps.ortBridge.activePolicy = config.memoryPolicy
+        deps.ortBridge.applyThreadConfig(config.intraOpThreads)
+        val startMs = System.currentTimeMillis()
         acquireWakeLock()
         try {
             val runner = createJobRunner(deps, bookId)
@@ -85,6 +86,8 @@ class OcrForegroundService : Service() {
                     notificationFactory.notifySafely(OcrNotificationFactory.NOTIFICATION_ID, notice)
                 }
             }
+            val threads = OrtSessionFactory.computeIntraOpThreads(configuredThreads = config.intraOpThreads)
+            RunMetricsStore(filesDir).recordBookRun(outcome, config, System.currentTimeMillis() - startMs, threads)
             if (!timedOut.get()) notificationFactory.notifyOutcome(outcome, config)
         } finally {
             priorityTarget.updateAndGet { current -> if (current?.first == bookId) null else current }

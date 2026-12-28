@@ -37,8 +37,8 @@ fun QuickImageScreen(
     val uiState by viewModel.uiState.collectAsState()
     var localNotice by remember { mutableStateOf("") }
     val firstLineFocus = remember { FocusRequester() }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { localNotice = ""; viewModel.readImage(uri) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) { localNotice = ""; viewModel.readImages(uris) }
     }
     val saveTxtPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(MIME_PLAIN_TEXT)) { uri ->
         if (uri != null) localNotice = saveTextToSafUri(context, viewModel.fullExtractedText(), uri)
@@ -101,7 +101,7 @@ private fun QuickActionHeader(uiState: QuickImageUiState, onOpenModelSetup: () -
         return
     }
     AccessibleButton(
-        label = if (uiState.isProcessing) "جارٍ القراءة..." else "اختيار صورة من الجهاز",
+        label = if (uiState.isProcessing) "جارٍ القراءة..." else "اختيار صورة أو أكثر من الجهاز",
         onClick = onPickImage, enabled = !uiState.isProcessing, modifier = Modifier.fillMaxWidth(),
     )
 }

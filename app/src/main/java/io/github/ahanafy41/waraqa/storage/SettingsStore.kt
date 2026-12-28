@@ -19,14 +19,14 @@ class SettingsStore(private val preferences: SharedPreferences) {
 
     fun save(config: OcrConfig) {
         synchronized(writeLock) {
-            preferences.edit().putString(PREF_CONFIG_JSON, encodeConfig(config)).apply()
+            preferences.edit().putString(PREF_CONFIG_JSON, encodeConfig(sanitizeConfig(config))).apply()
         }
     }
 
     fun update(transform: (OcrConfig) -> OcrConfig): OcrConfig {
         synchronized(writeLock) {
             val current = decodeConfig(preferences.getString(PREF_CONFIG_JSON, null))
-            val updated = transform(current)
+            val updated = sanitizeConfig(transform(current))
             preferences.edit().putString(PREF_CONFIG_JSON, encodeConfig(updated)).apply()
             return updated
         }
@@ -56,6 +56,7 @@ class SettingsStore(private val preferences: SharedPreferences) {
     companion object {
         private const val PREFS_NAME = "waraqa_settings"
         private const val PREF_CONFIG_JSON = "ocr_config_json"
+        private const val MAX_CONFIGURABLE_THREADS = 8
         private val VALID_RECOGNIZERS = setOf("v1.onnx", "v1-int8.onnx")
 
         @OptIn(ExperimentalSerializationApi::class)
@@ -65,17 +66,22 @@ class SettingsStore(private val preferences: SharedPreferences) {
             explicitNulls = true
         }
 
+        fun sanitizeConfig(config: OcrConfig): OcrConfig {
+            val safeRecognizer = if (config.recognizerFile in VALID_RECOGNIZERS) {
+                config.recognizerFile
+            } else {
+                OcrConfig().recognizerFile
+            }
+            val safeThreads = config.intraOpThreads.coerceIn(0, MAX_CONFIGURABLE_THREADS)
+            return config.copy(recognizerFile = safeRecognizer, intraOpThreads = safeThreads)
+        }
+
         fun decodeConfig(rawJson: String?): OcrConfig {
             if (rawJson.isNullOrBlank()) return OcrConfig()
             val parsed = runCatching {
                 JSON_CODEC.decodeFromString(OcrConfig.serializer(), rawJson)
             }.getOrElse { OcrConfig() }
-            val safeRecognizer = if (parsed.recognizerFile in VALID_RECOGNIZERS) {
-                parsed.recognizerFile
-            } else {
-                OcrConfig().recognizerFile
-            }
-            return parsed.copy(recognizerFile = safeRecognizer)
+            return sanitizeConfig(parsed)
         }
 
         fun encodeConfig(config: OcrConfig): String =

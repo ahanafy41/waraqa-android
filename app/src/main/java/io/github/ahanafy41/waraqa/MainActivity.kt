@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun WaraqaAppHost(app: WaraqaApplication) {
         val settingsVm: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory(app, app.settingsStore, app.manifestData, app.modelsDir, app.filesDir, app.memoryGuard, app.updateChecker, app.updateInstaller))
-        val quickVm: QuickImageViewModel = viewModel(factory = QuickImageViewModel.Factory(app.imageInputSource, app.pythonEngineClient, app.settingsStore, app.modelsDir, app.arabicFontPath, app.cacheDir, app.audioCuePlayer))
+        val quickVm: QuickImageViewModel = viewModel(factory = QuickImageViewModel.Factory(app.imageInputSource, app.pythonEngineClient, app.ortBridge, app.settingsStore, app.modelsDir, app.arabicFontPath, app.cacheDir, app.audioCuePlayer))
         val settingsState by settingsVm.uiState.collectAsState()
         var activeReaderBookId by remember { mutableStateOf<String?>(null) }
         BackHandler(enabled = activeReaderBookId != null) { activeReaderBookId = null }
