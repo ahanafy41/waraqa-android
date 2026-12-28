@@ -2,7 +2,7 @@
 set -euo pipefail
 
 UPSTREAM_REPO="https://github.com/ieasybooks/waraqa.git"
-PINNED_COMMIT=03920c57bfd9389d5ac5b9d358204af5ccfe4758
+PINNED_COMMIT=2e3eff45614d9c2c0d44189faa6a71556ca032b4
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
