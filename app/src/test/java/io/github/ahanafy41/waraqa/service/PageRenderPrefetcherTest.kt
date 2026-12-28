@@ -26,9 +26,11 @@ class PageRenderPrefetcherTest {
         val dir = createTempDirectory("prefetch_hit").toFile()
         try {
             val renderCalls = AtomicInteger(0)
-            val renderer = PageImageRenderer { _, page ->
-                renderCalls.incrementAndGet()
-                File(dir, "p$page.jpg").apply { writeText("img$page") }
+            val renderer = object : PageImageRenderer {
+                override fun renderPage(bookMeta: BookMeta, pageNumber: Int): File {
+                    renderCalls.incrementAndGet()
+                    return File(dir, "p$pageNumber.jpg").apply { writeText("img$pageNumber") }
+                }
             }
             val prefetcher = PageRenderPrefetcher(renderer, enabled = true)
             prefetcher.prefetchIfIdle(sampleMeta, 2)
@@ -45,8 +47,9 @@ class PageRenderPrefetcherTest {
     fun priorityJumpDeletesUnusedPrefetchedFile() = runBlocking {
         val dir = createTempDirectory("prefetch_jump").toFile()
         try {
-            val renderer = PageImageRenderer { _, page ->
-                File(dir, "p$page.jpg").apply { writeText("img$page") }
+            val renderer = object : PageImageRenderer {
+                override fun renderPage(bookMeta: BookMeta, pageNumber: Int): File =
+                    File(dir, "p$pageNumber.jpg").apply { writeText("img$pageNumber") }
             }
             val prefetcher = PageRenderPrefetcher(renderer, enabled = true)
             prefetcher.prefetchIfIdle(sampleMeta, 2)

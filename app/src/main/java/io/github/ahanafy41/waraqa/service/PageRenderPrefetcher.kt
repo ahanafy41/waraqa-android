@@ -74,6 +74,7 @@ class PageRenderPrefetcher(
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun discardPending(item: PendingPrefetch) {
         item.deferred.cancel()
         withTimeoutOrNull(CLEANUP_TIMEOUT_MS) { item.deferred.cancelAndJoin() }
