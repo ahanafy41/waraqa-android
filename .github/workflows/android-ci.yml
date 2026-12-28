@@ -40,6 +40,9 @@ jobs:
       - name: Sync pinned upstream Waraqa engine
         run: bash scripts/sync_vendor_waraqa.sh
 
+      - name: Setup Alibaba MNN 3.6.2 Android SDK and headers
+        run: bash scripts/setup_mnn_android.sh
+
       - name: Run Python bridge and parity tests
         run: pytest -q tests/python
 
@@ -74,6 +77,9 @@ jobs:
 
       - name: Sync pinned upstream Waraqa engine
         run: bash scripts/sync_vendor_waraqa.sh
+
+      - name: Setup Alibaba MNN 3.6.2 Android SDK and headers
+        run: bash scripts/setup_mnn_android.sh
 
       - name: Decode and verify permanent release keystore
         env:
@@ -122,9 +128,14 @@ jobs:
           gradle assembleRelease
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/waraqa-android-arm64-v8a.apk
-          (cd dist && sha256sum waraqa-android-arm64-v8a.apk > SHA256SUMS.txt)
+          python3 -m pip install --quiet MNN==3.6.2 onnxruntime==1.23.2
+          python3 scripts/export_mnn_models.py dist
+          (cd dist && sha256sum waraqa-android-arm64-v8a.apk lines_fp16.mnn v1_fp16.mnn v1_fp16.meta.json > SHA256SUMS.txt)
           gh release create "${GITHUB_REF_NAME}" \
             dist/waraqa-android-arm64-v8a.apk \
+            dist/lines_fp16.mnn \
+            dist/v1_fp16.mnn \
+            dist/v1_fp16.meta.json \
             dist/SHA256SUMS.txt \
             --title "Waraqa Android ${GITHUB_REF_NAME}" \
             --generate-notes

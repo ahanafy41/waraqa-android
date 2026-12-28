@@ -27,3 +27,15 @@
 -dontwarn com.chaquo.**
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+
+# Keep MNN JNI bridge contracts.
+-keep class io.github.ahanafy41.waraqa.bridge.MnnNativeLib {
+    public *;
+    native <methods>;
+}
+-keep class io.github.ahanafy41.waraqa.bridge.MnnBridge {
+    public *;
+}
+-keep class io.github.ahanafy41.waraqa.bridge.InferenceEngineRouter {
+    public *;
+}

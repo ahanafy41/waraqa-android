@@ -13,9 +13,9 @@ internal object OrtProviderConfigurator {
         mode: ExecutionProviderMode,
         isLayoutRole: Boolean,
     ): Boolean = when (mode) {
-        ExecutionProviderMode.CPU_MLAS -> false
         ExecutionProviderMode.NNAPI -> true
         ExecutionProviderMode.XNNPACK_LIGHT -> !isLayoutRole
+        else -> false
     }
 
     fun labelForMode(mode: ExecutionProviderMode, isLayoutRole: Boolean): String = when {
@@ -30,11 +30,11 @@ internal object OrtProviderConfigurator {
         isLayoutRole: Boolean,
         intraThreads: Int,
     ): Boolean = when (mode) {
-        ExecutionProviderMode.CPU_MLAS -> false
         ExecutionProviderMode.NNAPI -> applyNnapi(opts)
         ExecutionProviderMode.XNNPACK_LIGHT -> {
             if (isLayoutRole) false else applyXnnpack(opts, intraThreads)
         }
+        else -> false
     }
 
     private fun applyNnapi(opts: OrtSession.SessionOptions): Boolean {

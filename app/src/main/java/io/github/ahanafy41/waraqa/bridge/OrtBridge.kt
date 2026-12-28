@@ -18,12 +18,14 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     private var configuredIntraOpThreads: Int = 0
     private var activeProviderMode: ExecutionProviderMode = ExecutionProviderMode.CPU_MLAS
     val stageTimer: OrtStageTimer = OrtStageTimer()
+    val mnnBridge: MnnBridge = MnnBridge(stageTimer)
     @Volatile var activePolicy: MemoryPolicy = MemoryPolicy.AUTO
 
     fun applyThreadConfig(threads: Int) = applyEngineConfig(threads, activeProviderMode)
 
     fun applyEngineConfig(threads: Int, providerMode: ExecutionProviderMode) = registryLock.write {
         val normalized = threads.coerceAtLeast(0)
+        mnnBridge.applyConfig(normalized, providerMode)
         if (normalized == configuredIntraOpThreads && providerMode == activeProviderMode) return@write
         configuredIntraOpThreads = normalized
         activeProviderMode = providerMode
@@ -70,6 +72,7 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     fun closeSession(sessionId: Int) = registryLock.write { sessions.remove(sessionId)?.let { evictEntryLocked(it) } }
 
     fun closeAll() = registryLock.write {
+        mnnBridge.closeAll()
         sessions.values.forEach { evictEntryLocked(it) }
         sessions.clear()
         codec.releaseAllBuffers()

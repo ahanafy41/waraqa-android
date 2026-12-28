@@ -33,6 +33,9 @@ enum class ExecutionProviderMode {
     CPU_MLAS,
     NNAPI,
     XNNPACK_LIGHT,
+    MNN_CPU_FP16,
+    MNN_OPENCL_GPU,
+    MNN_VULKAN_GPU,
 }
 
 @Serializable

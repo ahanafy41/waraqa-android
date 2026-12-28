@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 import warnings
 from PIL import Image, UnidentifiedImageError
-from bridge import book_exporter, lazy_models, page_codec, shim_loader
+from bridge import book_exporter, lazy_models, mnn_resolver, page_codec, shim_loader
 
 MAX_IMAGE_PIXELS, VALID_RECOGNIZERS = 40_000_000, frozenset({"v1.onnx", "v1-int8.onnx"})
 ERR_MODEL_MISSING, ERR_CORRUPT_IMAGE, ERR_OOM, ERR_INVALID_CONFIG, ERR_ENGINE_ERROR = "MODEL_MISSING", "CORRUPT_IMAGE", "OOM", "INVALID_CONFIG", "ENGINE_ERROR"
@@ -88,7 +88,7 @@ def _assert_models_ready(config: Mapping[str, Any], *, full_page: bool) -> dict[
     if not shim_loader.is_initialized():
         raise _FacadeError(ERR_ENGINE_ERROR, "shim_loader.init() must be called before inference.")
     eng, tbl = models_dir / "english.onnx", models_dir / "tables.onnx"
-    return {"reader": reader, "lines": lines if Path(lines).is_file() else None, "layout": str(layout_path) if use_layout and layout_path.is_file() else None, "couplets": str(couplets) if use_couplets and couplets.is_file() else None, "english": None if config.get("noEnglish", False) or not eng.is_file() else str(eng), "tables": str(tbl) if config.get("useTables", True) and tbl.is_file() else None}
+    return mnn_resolver.apply_mnn_paths({"reader": reader, "lines": lines if Path(lines).is_file() else None, "layout": str(layout_path) if use_layout and layout_path.is_file() else None, "couplets": str(couplets) if use_couplets and couplets.is_file() else None, "english": None if config.get("noEnglish", False) or not eng.is_file() else str(eng), "tables": str(tbl) if config.get("useTables", True) and tbl.is_file() else None}, config, models_dir)
 
 def _load_full_models(resolved: Mapping[str, str | None]) -> Any:
     cache_key = tuple(resolved.items())

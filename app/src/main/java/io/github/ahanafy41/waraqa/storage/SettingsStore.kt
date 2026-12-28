@@ -51,6 +51,7 @@ class SettingsStore(private val preferences: SharedPreferences) {
         val customModelPath: String?,
         val customLayoutPath: String?,
         val arabicFontPath: String,
+        val executionProvider: String = "CPU_MLAS",
     )
 
     companion object {
@@ -103,6 +104,7 @@ class SettingsStore(private val preferences: SharedPreferences) {
                 customModelPath = config.customModelPath?.takeIf { path -> path.isNotBlank() },
                 customLayoutPath = config.customLayoutPath?.takeIf { path -> path.isNotBlank() },
                 arabicFontPath = arabicFontPath,
+                executionProvider = config.executionProvider.name,
             )
             return JSON_CODEC.encodeToString(EngineConfigPayload.serializer(), payload)
         }

@@ -28,6 +28,7 @@ class PythonEngineClient(
         Thread(task, WORKER_THREAD_NAME).apply { isDaemon = true }
     }.asCoroutineDispatcher()
     private val ocrMutex: Mutex = Mutex()
+    private val engineRouter: InferenceEngineRouter = InferenceEngineRouter(ortBridge, ortBridge.mnnBridge)
     private var initialized: Boolean = false
     private var activeLayoutPath: String? = null
 
@@ -94,7 +95,7 @@ class PythonEngineClient(
         val py = Python.getInstance()
         val resolvedLayout = requestedLayoutPath ?: activeLayoutPath
         if (!initialized || resolvedLayout != activeLayoutPath) {
-            py.getModule(SHIM_LOADER_MODULE).callAttr(FN_SHIM_INIT, ortBridge, resolvedLayout)
+            py.getModule(SHIM_LOADER_MODULE).callAttr(FN_SHIM_INIT, engineRouter, resolvedLayout)
             initialized = true
             activeLayoutPath = resolvedLayout
         }

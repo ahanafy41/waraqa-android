@@ -34,5 +34,11 @@ venv/
 # Synced upstream Waraqa source (populated by scripts/sync_vendor_waraqa.sh)
 app/src/main/python/vendor/waraqa/
 
+# Downloaded Alibaba MNN 3.6.2 SDK binaries & headers (populated by scripts/setup_mnn_android.sh)
+app/src/main/jniLibs/arm64-v8a/libMNN*.so
+app/src/main/jniLibs/arm64-v8a/libmnncore.so
+app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+app/src/main/cpp/mnn_include/
+
 # Local planning scratch
 .superpowers/
