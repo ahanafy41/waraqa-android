@@ -40,6 +40,7 @@ fun OcrEnginePrefsSection(
             selectedPolicy = config.memoryPolicy,
             onSelect = { policy -> onUpdateConfig { it.copy(memoryPolicy = policy) } },
         )
+        ExecutionProviderPrefsBlock(config = config, onUpdateConfig = onUpdateConfig)
         CpuThreadsPrefsBlock(config = config, onUpdateConfig = onUpdateConfig)
     }
 }

@@ -1,6 +1,7 @@
 package io.github.ahanafy41.waraqa.bridge
 
 import ai.onnxruntime.*
+import io.github.ahanafy41.waraqa.domain.ExecutionProviderMode
 import io.github.ahanafy41.waraqa.domain.MemoryPolicy
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -15,19 +16,24 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     private val sessions: MutableMap<Int, SessionEntry> = LinkedHashMap()
     private var nextSessionId: Int = 1
     private var configuredIntraOpThreads: Int = 0
+    private var activeProviderMode: ExecutionProviderMode = ExecutionProviderMode.CPU_MLAS
+    val stageTimer: OrtStageTimer = OrtStageTimer()
     @Volatile var activePolicy: MemoryPolicy = MemoryPolicy.AUTO
 
-    fun applyThreadConfig(threads: Int) = registryLock.write {
+    fun applyThreadConfig(threads: Int) = applyEngineConfig(threads, activeProviderMode)
+
+    fun applyEngineConfig(threads: Int, providerMode: ExecutionProviderMode) = registryLock.write {
         val normalized = threads.coerceAtLeast(0)
-        if (normalized == configuredIntraOpThreads) return@write
+        if (normalized == configuredIntraOpThreads && providerMode == activeProviderMode) return@write
         configuredIntraOpThreads = normalized
+        activeProviderMode = providerMode
         sessions.values.forEach { evictEntryLocked(it) }
     }
 
     fun openSession(modelPath: String, optionsJson: String, isLayoutRole: Boolean): Int {
         require(modelPath.isNotBlank() && !modelPath.contains('\u0000') && !modelPath.contains("..")) { "Invalid ONNX model path." }
         return registryLock.write {
-            val session = createOrtSession(modelPath, optionsJson)
+            val session = createOrtSession(modelPath, optionsJson, isLayoutRole)
             val sessionId = nextSessionId++
             sessions[sessionId] = SessionEntry(modelPath, optionsJson, isLayoutRole, session)
             sessionId
@@ -81,7 +87,9 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
             for (idx in inputNames.indices) {
                 inputMap[inputNames[idx]] = codec.buildInputTensor(env, idx, inputDtypes[idx], shapes[idx])
             }
+            val runStartNs = System.nanoTime()
             val ortResult = OrtSessionFactory.runSession(activeSession, inputMap, outputNames, shrinkArena = entry.isLayoutRole)
+            stageTimer.recordRun(entry.modelPath, (System.nanoTime() - runStartNs) / 1_000_000L)
             ortResult.use { result -> extractOutputs(result, outputNames) }
         } finally {
             inputMap.values.forEach { runCatching { it.close() } }
@@ -105,15 +113,15 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
         ensureEntrySessionLocked(sessions[sessionId] ?: error("Unknown ONNX session: $sessionId"))
 
     private fun ensureEntrySessionLocked(entry: SessionEntry): OrtSession =
-        entry.session ?: createOrtSession(entry.modelPath, entry.optionsJson).also { entry.session = it }
+        entry.session ?: createOrtSession(entry.modelPath, entry.optionsJson, entry.isLayoutRole).also { entry.session = it }
 
     private fun evictEntryLocked(entry: SessionEntry) {
         entry.session?.let { runCatching { it.close() } }
         entry.session = null
     }
 
-    private fun createOrtSession(modelPath: String, optionsJson: String): OrtSession =
-        OrtSessionFactory.createSession(env, modelPath, optionsJson, configuredIntraOpThreads)
+    private fun createOrtSession(modelPath: String, optionsJson: String, isLayoutRole: Boolean): OrtSession =
+        OrtSessionFactory.createSession(env, modelPath, optionsJson, configuredIntraOpThreads, activeProviderMode, isLayoutRole, stageTimer::setActiveProvider)
 
     private fun parseShapes(shapesJson: String): List<LongArray> =
         Json.parseToJsonElement(shapesJson).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.long }.toLongArray() }

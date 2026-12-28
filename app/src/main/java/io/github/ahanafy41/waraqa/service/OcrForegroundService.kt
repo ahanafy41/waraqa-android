@@ -73,7 +73,7 @@ class OcrForegroundService : Service() {
     private suspend fun executeBookJob(deps: OcrServiceDependencies, bookId: String, formats: List<ExportFormat>) {
         val config = deps.settingsStore.load()
         deps.ortBridge.activePolicy = config.memoryPolicy
-        deps.ortBridge.applyThreadConfig(config.intraOpThreads)
+        deps.ortBridge.applyEngineConfig(config.intraOpThreads, config.executionProvider)
         val startMs = System.currentTimeMillis()
         acquireWakeLock()
         try {
@@ -101,10 +101,10 @@ class OcrForegroundService : Service() {
     }
     private fun createJobRunner(deps: OcrServiceDependencies, bookId: String): BookJobRunner {
         val coordinator = BookExportCoordinator(deps.bookStore, deps.pythonEngineClient, deps.pdfRenderBridge, deps.imageInputSource, cacheDir, deps.modelsDir, deps.arabicFontPath)
-        val analyzer = PageAnalyzer { path, page, cfg -> deps.pythonEngineClient.analyzePage(path, page, cfg) }
+        val analyzer = PageAnalyzer { path, page, cfg -> deps.ortBridge.stageTimer.beginPage(); deps.pythonEngineClient.analyzePage(path, page, cfg) }
         val priorityProvider = { priorityTarget.get()?.takeIf { it.first == bookId }?.second }
         val timingLogger = OcrTimingLogger(filesDir)
-        return BookJobRunner(StoreBookRepository(deps.bookStore), coordinator, analyzer, coordinator, priorityPageProvider = priorityProvider, onPageTiming = timingLogger::record)
+        return BookJobRunner(StoreBookRepository(deps.bookStore), coordinator, analyzer, coordinator, priorityPageProvider = priorityProvider, onPageTiming = { p, r, a, t -> timingLogger.record(p, r, a, t, deps.ortBridge.stageTimer.snapshotAndReset(a)) })
     }
     private fun startForegroundCompat(notification: Notification) = ServiceCompat.startForeground(
         this, OcrNotificationFactory.NOTIFICATION_ID, notification,

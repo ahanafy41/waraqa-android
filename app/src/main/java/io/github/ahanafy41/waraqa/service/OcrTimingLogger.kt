@@ -5,11 +5,12 @@ import java.io.File
 
 class OcrTimingLogger(private val filesDir: File) {
     @Synchronized
-    fun record(pageNumber: Int, renderMs: Long, analyzeMs: Long, totalMs: Long) {
+    fun record(pageNumber: Int, renderMs: Long, analyzeMs: Long, totalMs: Long, detail: String = "") {
         runCatching {
             val logFile = resolveLogFile()
             logFile.parentFile?.mkdirs()
-            val entry = "page=$pageNumber render_ms=$renderMs analyze_ms=$analyzeMs total_ms=$totalMs\n"
+            val suffix = if (detail.isBlank()) "" else " $detail"
+            val entry = "page=$pageNumber render_ms=$renderMs analyze_ms=$analyzeMs total_ms=$totalMs$suffix\n"
             logFile.appendText(entry, Charsets.UTF_8)
             if (logFile.length() > MAX_LOG_BYTES) {
                 trimToTail(logFile)

@@ -89,7 +89,7 @@ class QuickImageViewModel(
         try {
             val state = mutableUiState.value
             val effectiveCfg = settingsStore.load().copy(fullPage = state.fullPage, noCrop = !state.autoCrop, noSplit = !state.splitLines)
-            ortBridge.applyThreadConfig(effectiveCfg.intraOpThreads)
+            ortBridge.applyEngineConfig(effectiveCfg.intraOpThreads, effectiveCfg.executionProvider)
             val outcome = batchRunner.runBatch(sourceUris, effectiveCfg) { msg ->
                 mutableUiState.update { it.copy(statusMessage = msg) }
             }

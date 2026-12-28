@@ -29,6 +29,13 @@ enum class MemoryPolicy {
 }
 
 @Serializable
+enum class ExecutionProviderMode {
+    CPU_MLAS,
+    NNAPI,
+    XNNPACK_LIGHT,
+}
+
+@Serializable
 enum class ExportFormat(
     val wireKey: String,
     val labelAr: String,
@@ -88,6 +95,7 @@ data class OcrConfig(
     val useCouplets: Boolean = true,
     val noEnglish: Boolean = true,
     val memoryPolicy: MemoryPolicy = MemoryPolicy.AUTO,
+    val executionProvider: ExecutionProviderMode = ExecutionProviderMode.CPU_MLAS,
     val intraOpThreads: Int = 0,
     val enableRenderPipelining: Boolean = true,
     val pageBreaks: Boolean = true,

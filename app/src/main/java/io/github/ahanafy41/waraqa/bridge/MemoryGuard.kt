@@ -69,9 +69,9 @@ class MemoryGuard internal constructor(
         private const val RSS_EVICT_PERCENT: Long = 80L
         private const val PERCENT_SCALE: Long = 100L
         private const val BYTES_PER_KIB: Long = 1024L
-        private const val MIN_BUDGET_BYTES: Long = 768L * 1024L * 1024L
-        private const val MAX_BUDGET_BYTES: Long = 2048L * 1024L * 1024L
-        private const val BUDGET_DIVISOR: Long = 4L
+        private const val MIN_BUDGET_BYTES: Long = 1_200L * 1024L * 1024L
+        private const val MAX_BUDGET_BYTES: Long = 2_048L * 1024L * 1024L
+        private const val BUDGET_DIVISOR: Long = 3L
         private const val PROC_STATUS_PATH: String = "/proc/self/status"
         private val VM_RSS_REGEX = Regex("""^VmRSS:\s+(\d+)\s+kB\s*$""", RegexOption.MULTILINE)
 

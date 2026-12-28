@@ -35,6 +35,6 @@ class OrtSessionFactoryTest {
         assertNull(OrtSessionFactory.resolveOptimizedCacheFile("/models/bad\u0000.onnx"))
         val resolved = OrtSessionFactory.resolveOptimizedCacheFile("/data/models/layout.onnx")
         assertNotNull(resolved)
-        assertTrue(resolved!!.path.endsWith("/.ort_opt_cache/layout.onnx.ort120.opt.onnx"))
+        assertTrue(resolved!!.path.endsWith("/.ort_opt_cache/layout.onnx.ort123.opt.onnx"))
     }
 }

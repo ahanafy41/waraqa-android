@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtLoggingLevel
 import ai.onnxruntime.OrtSession
+import io.github.ahanafy41.waraqa.domain.ExecutionProviderMode
 import io.github.ahanafy41.waraqa.domain.PathSanitizer
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -32,7 +33,7 @@ object OrtSessionFactory {
     private const val VALUE_ENABLED = "1"
     private const val ARENA_SHRINK_CPU = "cpu:0"
     private const val OPT_CACHE_DIR = ".ort_opt_cache"
-    private const val OPT_CACHE_SUFFIX = ".ort120.opt.onnx"
+    private const val OPT_CACHE_SUFFIX = ".ort123.opt.onnx"
 
     fun computeIntraOpThreads(
         availableCores: Int = Runtime.getRuntime().availableProcessors(),
@@ -64,11 +65,28 @@ object OrtSessionFactory {
         modelPath: String,
         optionsJson: String,
         configuredThreads: Int = 0,
+        providerMode: ExecutionProviderMode = ExecutionProviderMode.CPU_MLAS,
+        isLayoutRole: Boolean = false,
+        onProviderSelected: (String) -> Unit = {},
     ): OrtSession {
         val parsed = runCatching { Json.parseToJsonElement(optionsJson).jsonObject }.getOrNull()
-        val rawLogLevel = parsed?.get(KEY_LOG_SEVERITY)?.jsonPrimitive?.intOrNull ?: DEFAULT_LOG_LEVEL
-        val logLevel = rawLogLevel.coerceIn(MIN_LOG_LEVEL, MAX_LOG_LEVEL)
+        val logLevel = (parsed?.get(KEY_LOG_SEVERITY)?.jsonPrimitive?.intOrNull ?: DEFAULT_LOG_LEVEL).coerceIn(MIN_LOG_LEVEL, MAX_LOG_LEVEL)
         val optLevel = mapOptLevel(parsed?.get(KEY_GRAPH_OPT)?.jsonPrimitive?.intOrNull ?: OPT_DEFAULT_CODE)
+        if (OrtProviderConfigurator.shouldUseNonCpuProvider(providerMode, isLayoutRole)) {
+            runCatching {
+                return openConfiguredSession(env, modelPath, logLevel, optLevel, null, configuredThreads, providerMode, isLayoutRole)
+                    .also { onProviderSelected(OrtProviderConfigurator.labelForMode(providerMode, isLayoutRole)) }
+            }
+            onProviderSelected(OrtStageTimer.LABEL_CPU_FALLBACK)
+        } else {
+            onProviderSelected(OrtStageTimer.LABEL_CPU)
+        }
+        return openCpuSessionWithCache(env, modelPath, logLevel, optLevel, configuredThreads)
+    }
+
+    private fun openCpuSessionWithCache(
+        env: OrtEnvironment, modelPath: String, logLevel: Int, optLevel: OrtSession.SessionOptions.OptLevel, configuredThreads: Int,
+    ): OrtSession {
         val cacheFile = if (optLevel != OrtSession.SessionOptions.OptLevel.NO_OPT) resolveOptimizedCacheFile(modelPath) else null
         if (cacheFile != null && isValidCache(cacheFile, File(modelPath))) {
             runCatching { return openConfiguredSession(env, cacheFile.absolutePath, logLevel, OrtSession.SessionOptions.OptLevel.NO_OPT, null, configuredThreads) }
@@ -79,14 +97,12 @@ object OrtSessionFactory {
     }
 
     private fun openConfiguredSession(
-        env: OrtEnvironment,
-        modelPath: String,
-        logLevel: Int,
-        optLevel: OrtSession.SessionOptions.OptLevel,
-        optimizedOutPath: String?,
-        configuredThreads: Int = 0,
+        env: OrtEnvironment, modelPath: String, logLevel: Int, optLevel: OrtSession.SessionOptions.OptLevel,
+        optimizedOutPath: String?, configuredThreads: Int = 0,
+        providerMode: ExecutionProviderMode = ExecutionProviderMode.CPU_MLAS, isLayoutRole: Boolean = false,
     ): OrtSession = OrtSession.SessionOptions().use { opts ->
-        opts.setIntraOpNumThreads(computeIntraOpThreads(configuredThreads = configuredThreads))
+        val threads = computeIntraOpThreads(configuredThreads = configuredThreads)
+        opts.setIntraOpNumThreads(threads)
         opts.setInterOpNumThreads(DEFAULT_INTER_THREADS)
         opts.setSessionLogLevel(OrtLoggingLevel.mapFromInt(logLevel))
         opts.setOptimizationLevel(optLevel)
@@ -94,6 +110,7 @@ object OrtSessionFactory {
         opts.setMemoryPatternOptimization(false)
         opts.addConfigEntry(CFG_ALLOW_SPINNING, VALUE_DISABLED)
         opts.addConfigEntry(CFG_DENORMAL_ZERO, VALUE_ENABLED)
+        OrtProviderConfigurator.applyProvider(opts, providerMode, isLayoutRole, threads)
         if (optimizedOutPath != null) opts.setOptimizedModelFilePath(optimizedOutPath)
         env.createSession(modelPath, opts)
     }
