@@ -105,7 +105,7 @@ class BookStoreTest {
         val expectedKeys = setOf(
             "modelsDir", "recognizerFile", "useLayout", "useTables", "useCouplets",
             "noEnglish", "pageBreaks", "pageSeparator", "fullPage", "noCrop",
-            "noSplit", "customModelPath", "customLayoutPath", "arabicFontPath",
+            "noSplit", "customModelPath", "customLayoutPath", "arabicFontPath", "executionProvider",
         )
         assertEquals(expectedKeys, parsed.keys)
         assertEquals("v1-int8.onnx", parsed["recognizerFile"]!!.jsonPrimitive.content)
