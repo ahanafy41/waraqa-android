@@ -43,7 +43,7 @@ class WaraqaApplication : Application(), OcrServiceDependencies {
     val manifestData: ManifestData by lazy { ModelManifest.load(this) }
     val updateChecker: InAppUpdateChecker by lazy { InAppUpdateChecker() }
     val updateInstaller: InAppUpdateInstaller by lazy { InAppUpdateInstaller(filesDir) }
-    val audioCuePlayer: AudioCuePlayer by lazy { AudioCuePlayer(this) }
+    override val audioCuePlayer: AudioCuePlayer by lazy { AudioCuePlayer(this) }
 
     override fun onCreate() {
         super.onCreate()

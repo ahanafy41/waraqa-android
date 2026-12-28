@@ -71,7 +71,7 @@ private fun ExportSheetContent(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())) {
         SectionHeading(text = "تصدير الكتاب")
-        ExportFormat.entries.forEach { fmt -> AccessibleCheckboxRow(fmt.labelAr, fmt in selectedFormats) { onToggleFormat(fmt, it) } }
+        ExportFormat.entries.forEach { fmt -> AccessibleCheckboxRow(fmt.labelAr, fmt in selectedFormats, { onToggleFormat(fmt, it) }) }
         AccessibleButton(if (isExporting) "جارٍ التصدير..." else "بدء التصدير الآن", onClick = onStartExport, enabled = !isExporting && selectedFormats.isNotEmpty(), modifier = Modifier.fillMaxWidth())
         ThrottledStatusBanner(message = sheetNotice)
         if (lastMetrics != null) OutlinedCard(modifier = Modifier.fillMaxWidth()) { Text(formatPerformanceReportAr(lastMetrics), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp)) }

@@ -72,7 +72,7 @@ class QuickImageBatchRunner(
             throw cancelled
         } catch (err: Exception) {
             val detail = err.message?.takeIf { it.isNotBlank() } ?: ERR_IMAGE_AR
-            target.add(ReaderLineRow(target.size, "تعذّرت قراءة صورة $imageNumber: $detail", false, null))
+            target.add(ReaderLineRow(target.size, "تعذّرت قراءة صورة $imageNumber: $detail", null, false))
             false
         } finally {
             runCatching { if (staged.exists()) staged.delete() }
@@ -88,7 +88,7 @@ class QuickImageBatchRunner(
         if (total <= 1) MSG_READING_ONE_AR else "جارٍ قراءة صورة ${index + 1} من $total..."
 
     private fun separatorRow(flatIndex: Int, imageNumber: Int): ReaderLineRow =
-        ReaderLineRow(flatIndex, "--- صورة $imageNumber ---", false, null)
+        ReaderLineRow(flatIndex, "--- صورة $imageNumber ---", null, false)
 
     private fun buildSummary(imageCount: Int, rowCount: Int, failures: Int, elapsedMs: Long): String {
         if (rowCount == 0) return MSG_EMPTY_AR
