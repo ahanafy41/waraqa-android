@@ -41,8 +41,10 @@ private fun ReaderTtsEffects(
     uiState: ReaderUiState, listState: LazyListState, viewModel: ReaderViewModel, ttsController: ReaderTtsController,
 ) {
     DisposableEffect(ttsController) { onDispose { ttsController.release() } }
-    LaunchedEffect(uiState.currentPageNumber, uiState.focusedLineIndex) {
-        if (uiState.focusedLineIndex >= 0) listState.scrollToItem(uiState.focusedLineIndex)
+    LaunchedEffect(uiState.ttsSpeechRate) { ttsController.setSpeechRate(uiState.ttsSpeechRate) }
+    LaunchedEffect(uiState.currentPageNumber, uiState.focusedLineIndex, uiState.activePage, uiState.readingMode) {
+        val rows = flattenUiPageLines(uiState.activePage, uiState.hideRunningHeaders, uiState.readingMode)
+        if (rows.isNotEmpty()) listState.scrollToItem(uiState.focusedLineIndex.coerceIn(0, rows.lastIndex))
     }
     LaunchedEffect(uiState.isTtsPlaying, uiState.currentPageNumber, uiState.activePage) {
         if (!uiState.isTtsPlaying) return@LaunchedEffect

@@ -66,9 +66,9 @@ class OcrForegroundService : Service() {
         startForegroundCompat(notificationFactory.buildProgressNotification("", 0, 0))
         notificationFactory.cancelResultNotification()
         timedOut.set(false)
-        cancelRequested.set(false)
+        cancelRequested.set(true)
         val previousJob = activeJob
-        activeJob = serviceScope.launch { previousJob?.cancelAndJoin(); executeBookJob(deps, bookId, formats) }
+        activeJob = serviceScope.launch { previousJob?.cancelAndJoin(); cancelRequested.set(false); executeBookJob(deps, bookId, formats) }
     }
     private suspend fun executeBookJob(deps: OcrServiceDependencies, bookId: String, formats: List<ExportFormat>) {
         val config = deps.settingsStore.load()

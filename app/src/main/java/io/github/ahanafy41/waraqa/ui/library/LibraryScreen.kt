@@ -37,8 +37,8 @@ fun LibraryScreen(
             ExtendedFloatingActionButton(
                 onClick = onAddBookClick,
                 icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("إضافة كتاب") },
-                modifier = Modifier.padding(bottom = 8.dp).clearAndSetSemantics { role = Role.Button; contentDescription = ADD_BOOK_LABEL_AR },
+                text = { Text("إضافة كتاب", modifier = Modifier.clearAndSetSemantics {}) },
+                modifier = Modifier.padding(bottom = 8.dp).semantics(mergeDescendants = true) { role = Role.Button; contentDescription = ADD_BOOK_LABEL_AR },
             )
         },
         modifier = modifier.fillMaxSize(),

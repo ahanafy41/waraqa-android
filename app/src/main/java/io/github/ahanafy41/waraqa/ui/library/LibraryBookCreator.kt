@@ -100,6 +100,7 @@ private fun prepareBookSource(app: WaraqaApplication, bookDir: File, sourceUris:
 private fun buildSourceFingerprint(context: Context, uris: List<Uri>, isPdf: Boolean): String? {
     val first = uris.firstOrNull() ?: return null
     val meta = queryUriNameAndSize(context, first)
+    if (meta.second <= 0L) return null
     return if (isPdf) "pdf:${meta.first}:${meta.second}" else "img:${uris.size}:${meta.first}:${meta.second}"
 }
 

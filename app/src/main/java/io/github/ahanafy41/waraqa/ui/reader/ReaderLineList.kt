@@ -1,7 +1,5 @@
 package io.github.ahanafy41.waraqa.ui.reader
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -119,7 +117,6 @@ private fun resolveReaderColors(themeMode: ReaderThemeMode, isSelected: Boolean)
     ReaderThemeMode.SYSTEM -> (if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) to MaterialTheme.colorScheme.onSurface
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 private fun buildLineSemanticsModifier(
     row: ReaderLineRow, spokenText: String, onLineFocused: (Int) -> Unit, onCopyLine: (String) -> Unit, onEditLine: (ReaderLineRow) -> Unit,
 ): Modifier = Modifier
@@ -127,7 +124,6 @@ private fun buildLineSemanticsModifier(
     .defaultMinSize(minHeight = MIN_LINE_HEIGHT_DP.dp)
     .onFocusChanged { focusState -> if (focusState.isFocused) onLineFocused(row.flatIndex) }
     .focusable()
-    .combinedClickable(onClick = { onLineFocused(row.flatIndex) }, onLongClick = { onCopyLine(row.text) })
     .clearAndSetSemantics {
         if (row.isHeading) heading()
         contentDescription = spokenText

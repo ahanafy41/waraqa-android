@@ -98,6 +98,14 @@ class BookStore(private val filesDir: File) {
         updated
     }
 
+    fun removeBookmarksForPage(bookId: String, pageNumber: Int): BookMeta? = synchronized(metaLock) {
+        val existing = loadMeta(bookId) ?: return@synchronized null
+        val filtered = existing.bookmarks.filterNot { it.pageNumber == pageNumber }
+        val updated = existing.copy(bookmarks = filtered, updatedAtEpochMs = System.currentTimeMillis())
+        saveMeta(updated)
+        updated
+    }
+
     fun listBooks(): List<BookMeta> {
         val entries = booksRoot.listFiles() ?: return emptyList()
         return entries.filter { dir -> dir.isDirectory }.mapNotNull { dir -> runCatching { loadMeta(dir.name) }.getOrNull() }.sortedByDescending { it.updatedAtEpochMs }
@@ -107,9 +115,10 @@ class BookStore(private val filesDir: File) {
         val books = listBooks()
         val fp = fingerprint?.takeIf { it.isNotBlank() }
         val uri = persistableUri?.takeIf { it.isNotBlank() }
+        val sanitizedTitle = PathSanitizer.sanitizeName(title.trim())
         return fp?.let { f -> books.firstOrNull { it.sourceFingerprint == f } }
             ?: uri?.let { u -> books.firstOrNull { it.persistableUri == u } }
-            ?: books.firstOrNull { it.title.equals(title.trim(), ignoreCase = true) && it.totalPages == totalPages }
+            ?: books.firstOrNull { it.title.equals(sanitizedTitle, ignoreCase = true) && it.totalPages == totalPages }
     }
 
     fun deleteBook(bookId: String): Boolean {

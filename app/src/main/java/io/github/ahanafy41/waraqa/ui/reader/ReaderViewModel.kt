@@ -68,7 +68,7 @@ class ReaderViewModel(
 
     fun toggleReadingMode() {
         val next = if (mutableUiState.value.readingMode == ReaderReadingMode.PARAGRAPH) ReaderReadingMode.LINE else ReaderReadingMode.PARAGRAPH
-        mutableUiState.update { it.copy(readingMode = next, statusMessage = if (next == ReaderReadingMode.PARAGRAPH) "تم تفعيل وضع الفقرات المتصلة" else "تم تفعيل وضع السطور") }
+        mutableUiState.update { it.copy(readingMode = next, focusedLineIndex = 0, statusMessage = if (next == ReaderReadingMode.PARAGRAPH) "تم تفعيل وضع الفقرات المتصلة" else "تم تفعيل وضع السطور") }
         viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerReadingMode = next) } }
     }
     fun updateFontScale(scale: Float) {
@@ -102,7 +102,7 @@ class ReaderViewModel(
         val st = mutableUiState.value
         viewModelScope.launch(Dispatchers.IO) {
             val removed = st.isCurrentPageBookmarked
-            val updated = if (removed) bookStore.removeBookmark(bookId, st.currentPageNumber, st.focusedLineIndex)
+            val updated = if (removed) bookStore.removeBookmarksForPage(bookId, st.currentPageNumber)
             else bookStore.addBookmark(bookId, BookBookmark(st.currentPageNumber, st.focusedLineIndex, currentLinesSnapshot().getOrNull(st.focusedLineIndex)?.text.orEmpty().take(40), System.currentTimeMillis()))
             val msg = if (removed) "تمت إزالة العلامة المرجعية" else "تم حفظ العلامة المرجعية في صفحة ${st.currentPageNumber}"
             mutableUiState.update { it.copy(bookMeta = updated ?: it.bookMeta, isCurrentPageBookmarked = !removed, statusMessage = msg) }

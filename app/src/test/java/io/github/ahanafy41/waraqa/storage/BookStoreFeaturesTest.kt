@@ -54,5 +54,11 @@ class BookStoreFeaturesTest {
         val afterRemove = store.removeBookmark("legacy-1", pageNumber = 5, lineIndex = 2)
         assertNotNull(afterRemove)
         assertTrue(store.loadMeta("legacy-1")!!.bookmarks.isEmpty())
+
+        store.addBookmark("legacy-1", BookBookmark(pageNumber = 7, lineIndex = 4, label = "سطر 4", createdAtEpochMs = 3000L))
+        store.addBookmark("legacy-1", BookBookmark(pageNumber = 8, lineIndex = 0, label = "صفحة 8", createdAtEpochMs = 4000L))
+        val afterPageRemove = store.removeBookmarksForPage("legacy-1", pageNumber = 7)
+        assertNotNull(afterPageRemove)
+        assertEquals(listOf(8), store.loadMeta("legacy-1")!!.bookmarks.map { it.pageNumber })
     }
 }
