@@ -6,142 +6,144 @@ import androidx.lifecycle.viewModelScope
 import io.github.ahanafy41.waraqa.domain.*
 import io.github.ahanafy41.waraqa.service.BookExporter
 import io.github.ahanafy41.waraqa.service.OcrForegroundService
-import io.github.ahanafy41.waraqa.storage.BookStore
-import io.github.ahanafy41.waraqa.storage.SettingsStore
+import io.github.ahanafy41.waraqa.storage.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-
-data class ReaderUiState(
-    val bookMeta: BookMeta? = null, val activePage: UiPage? = null, val currentPageNumber: Int = 1,
-    val focusedLineIndex: Int = 0, val hideRunningHeaders: Boolean = true, val announceBlockRoles: Boolean = true,
-    val isExporting: Boolean = false, val exportResults: List<ExportFileResult> = emptyList(), val statusMessage: String = "",
-)
 
 class ReaderViewModel(
     private val bookId: String, private val bookStore: BookStore, private val settingsStore: SettingsStore,
     private val bookExporter: BookExporter, private val progressFlow: StateFlow<JobProgress> = OcrForegroundService.progressFlow,
 ) : ViewModel() {
-
     private val mutableUiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = mutableUiState.asStateFlow()
+    private val searchEngine = BookSearchEngine(bookStore)
+    private val tocExtractor = BookTocExtractor(bookStore)
     private var positionSaveJob: Job? = null
     private var pageLoadJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val config = settingsStore.load()
+            val cfg = settingsStore.load()
             val meta = bookStore.loadMeta(bookId)
             val startPage = meta?.lastReadPage?.coerceAtLeast(1) ?: 1
             val startLine = meta?.lastReadLineIndex?.coerceAtLeast(0) ?: 0
-            mutableUiState.value = ReaderUiState(meta, currentPageNumber = startPage, focusedLineIndex = startLine, hideRunningHeaders = config.hideRunningHeaders, announceBlockRoles = config.announceBlockRoles)
-            openPageInternal(startPage, meta)
-            progressFlow.collect { progress -> if (progress.bookId == bookId) refreshFromProgress(progress) }
+            mutableUiState.value = ReaderUiState(
+                bookMeta = meta, currentPageNumber = startPage, focusedLineIndex = startLine,
+                hideRunningHeaders = cfg.hideRunningHeaders, announceBlockRoles = cfg.announceBlockRoles,
+                readingMode = cfg.readerReadingMode, fontScale = cfg.readerFontScale,
+                lineSpacingMultiplier = cfg.readerLineSpacingMultiplier, themeMode = cfg.readerThemeMode,
+                ttsSpeechRate = cfg.ttsSpeechRate,
+                isCurrentPageBookmarked = meta?.bookmarks?.any { it.pageNumber == startPage } == true,
+            )
+            applyBookPageOpen(bookId, startPage, meta, null, bookStore, mutableUiState)
+            progressFlow.collect { progress -> if (progress.bookId == bookId) applyProgressRefresh(bookId, progress, bookStore, mutableUiState) }
         }
     }
 
-    fun loadPage(pageNumber: Int) {
+    fun loadPage(pageNumber: Int, targetLineIndex: Int? = null) {
         val safePage = pageNumber.coerceAtLeast(1)
         pageLoadJob?.cancel()
-        pageLoadJob = viewModelScope.launch(Dispatchers.IO) { openPageInternal(safePage, mutableUiState.value.bookMeta) }
-    }
-
-    private fun openPageInternal(safePage: Int, knownMeta: BookMeta?) {
         positionSaveJob?.cancel()
-        val uiPage = bookStore.loadUiPage(bookId, safePage)
-        val meta = knownMeta ?: bookStore.loadMeta(bookId)
-        val lineIdx = if (meta?.lastReadPage == safePage) meta.lastReadLineIndex.coerceAtLeast(0) else 0
-        val notice = if (uiPage == null) "جارٍ استخراج الصفحة $safePage الآن..." else ""
-        mutableUiState.update { it.copy(bookMeta = it.bookMeta ?: meta, activePage = uiPage, currentPageNumber = safePage, focusedLineIndex = lineIdx, statusMessage = notice) }
-        prioritizeOrPrefetch(safePage, uiPage, meta?.totalPages ?: safePage)
-        bookStore.updateReadingPosition(bookId, safePage, lineIdx)
-    }
-
-    private fun prioritizeOrPrefetch(safePage: Int, uiPage: UiPage?, totalPages: Int) {
-        if (uiPage == null) return OcrForegroundService.requestPagePriority(bookId, safePage)
-        prefetchNextPage(safePage, totalPages)
-    }
-
-    private fun prefetchNextPage(currentPage: Int, totalPages: Int) {
-        if (currentPage + 1 <= totalPages && bookStore.loadUiPage(bookId, currentPage + 1) == null) {
-            OcrForegroundService.requestPagePriority(bookId, currentPage + 1)
+        pageLoadJob = viewModelScope.launch(Dispatchers.IO) {
+            applyBookPageOpen(bookId, safePage, mutableUiState.value.bookMeta, targetLineIndex, bookStore, mutableUiState)
         }
     }
 
-    fun previousPage() {
-        val current = mutableUiState.value.currentPageNumber
-        if (current <= 1) return setNotice("أنت بالفعل في الصفحة الأولى")
-        loadPage(current - 1)
-    }
-
+    fun jumpToPageAndLine(pageNumber: Int, lineIndex: Int) = loadPage(pageNumber, lineIndex.coerceAtLeast(0))
+    fun previousPage() = if (mutableUiState.value.currentPageNumber <= 1) setNotice("أنت بالفعل في الصفحة الأولى") else loadPage(mutableUiState.value.currentPageNumber - 1)
     fun nextPage() {
-        val state = mutableUiState.value
-        val target = state.currentPageNumber + 1
-        if (target > (state.bookMeta?.totalPages ?: state.currentPageNumber)) return setNotice("أنت بالفعل في الصفحة الأخيرة")
-        loadPage(target)
+        val st = mutableUiState.value
+        val target = st.currentPageNumber + 1
+        if (target > (st.bookMeta?.totalPages ?: st.currentPageNumber)) setNotice("أنت بالفعل في الصفحة الأخيرة") else loadPage(target)
     }
-
-    private fun setNotice(message: String) = mutableUiState.update { it.copy(statusMessage = message) }
-
+    fun setNotice(message: String) = mutableUiState.update { it.copy(statusMessage = message) }
+    fun setTtsPlaying(playing: Boolean) = mutableUiState.update { it.copy(isTtsPlaying = playing) }
     fun jumpToPage(target: Int) {
         val total = mutableUiState.value.bookMeta?.totalPages ?: 1
-        if (target !in 1..total) mutableUiState.update { it.copy(statusMessage = "أدخل رقم صفحة بين 1 و $total") } else loadPage(target)
+        if (target !in 1..total) setNotice("أدخل رقم صفحة بين 1 و $total") else loadPage(target)
     }
 
-    fun nextSemanticLandmarkIndex(currentFlatLineIndex: Int): Int? {
-        val state = mutableUiState.value
-        return flattenUiPageLines(state.activePage, state.hideRunningHeaders)
-            .firstOrNull { it.flatIndex > currentFlatLineIndex && it.isBlockStart && it.blockPrefixAr != null }?.flatIndex
+    fun nextSemanticLandmarkIndex(currentFlatLineIndex: Int): Int? =
+        currentLinesSnapshot().firstOrNull { it.flatIndex > currentFlatLineIndex && it.isBlockStart && it.blockPrefixAr != null }?.flatIndex
+
+    fun toggleReadingMode() {
+        val next = if (mutableUiState.value.readingMode == ReaderReadingMode.PARAGRAPH) ReaderReadingMode.LINE else ReaderReadingMode.PARAGRAPH
+        mutableUiState.update { it.copy(readingMode = next, statusMessage = if (next == ReaderReadingMode.PARAGRAPH) "تم تفعيل وضع الفقرات المتصلة" else "تم تفعيل وضع السطور") }
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerReadingMode = next) } }
+    }
+    fun updateFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.8f)
+        mutableUiState.update { it.copy(fontScale = clamped) }
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerFontScale = clamped) } }
+    }
+    fun updateThemeMode(mode: ReaderThemeMode) {
+        mutableUiState.update { it.copy(themeMode = mode) }
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerThemeMode = mode) } }
+    }
+    fun updateSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(0.6f, 2.0f)
+        mutableUiState.update { it.copy(ttsSpeechRate = clamped) }
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(ttsSpeechRate = clamped) } }
     }
 
-    fun onLineFocused(lineIndex: Int) {
-        val safeLine = lineIndex.coerceAtLeast(0)
-        val state = mutableUiState.value
-        if (state.focusedLineIndex == safeLine) return
-        val page = state.currentPageNumber
-        mutableUiState.update { it.copy(focusedLineIndex = safeLine) }
-        positionSaveJob?.cancel()
-        positionSaveJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(POSITION_SAVE_DEBOUNCE_MS)
-            bookStore.updateReadingPosition(bookId, page, safeLine)
+    fun searchInBook(query: String) {
+        val st = mutableUiState.value
+        mutableUiState.update { it.copy(searchQuery = query, isSearching = true, hasSearched = true) }
+        viewModelScope.launch {
+            val hits = searchEngine.searchBook(bookId, query, st.hideRunningHeaders, st.readingMode)
+            mutableUiState.update { it.copy(searchResults = hits, isSearching = false) }
         }
     }
-
-    fun fullPageText(): String =
-        flattenUiPageLines(mutableUiState.value.activePage, mutableUiState.value.hideRunningHeaders).joinToString("\n") { it.text }
-
+    fun loadToc() {
+        val st = mutableUiState.value
+        viewModelScope.launch { mutableUiState.update { it.copy(tocEntries = tocExtractor.extractToc(bookId, st.hideRunningHeaders, st.readingMode)) } }
+    }
+    fun toggleBookmarkForCurrentPosition() {
+        val st = mutableUiState.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val removed = st.isCurrentPageBookmarked
+            val updated = if (removed) bookStore.removeBookmark(bookId, st.currentPageNumber, st.focusedLineIndex)
+            else bookStore.addBookmark(bookId, BookBookmark(st.currentPageNumber, st.focusedLineIndex, currentLinesSnapshot().getOrNull(st.focusedLineIndex)?.text.orEmpty().take(40), System.currentTimeMillis()))
+            val msg = if (removed) "تمت إزالة العلامة المرجعية" else "تم حفظ العلامة المرجعية في صفحة ${st.currentPageNumber}"
+            mutableUiState.update { it.copy(bookMeta = updated ?: it.bookMeta, isCurrentPageBookmarked = !removed, statusMessage = msg) }
+        }
+    }
+    fun deleteBookmark(bookmark: BookBookmark) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = bookStore.removeBookmark(bookId, bookmark.pageNumber, bookmark.lineIndex)
+            mutableUiState.update { it.copy(bookMeta = updated ?: it.bookMeta, isCurrentPageBookmarked = updated?.bookmarks?.any { b -> b.pageNumber == it.currentPageNumber } == true) }
+        }
+    }
+    fun updateLineText(flatIndex: Int, newText: String) {
+        val st = mutableUiState.value
+        val page = st.activePage ?: return
+        val updatedPage = replaceLineTextInUiPage(page, flatIndex, newText, st.hideRunningHeaders, st.readingMode)
+        mutableUiState.update { it.copy(activePage = updatedPage, statusMessage = "تم حفظ تعديل النص") }
+        viewModelScope.launch(Dispatchers.IO) { bookStore.saveUiPage(bookId, updatedPage) }
+    }
+    fun onLineFocused(lineIndex: Int) {
+        val safeLine = lineIndex.coerceAtLeast(0)
+        val st = mutableUiState.value
+        if (st.focusedLineIndex == safeLine) return
+        val page = st.currentPageNumber
+        mutableUiState.update { it.copy(focusedLineIndex = safeLine) }
+        positionSaveJob?.cancel()
+        positionSaveJob = viewModelScope.launch(Dispatchers.IO) { delay(400L); bookStore.updateReadingPosition(bookId, page, safeLine) }
+    }
+    fun currentLinesSnapshot(): List<ReaderLineRow> = flattenUiPageLines(mutableUiState.value.activePage, mutableUiState.value.hideRunningHeaders, mutableUiState.value.readingMode)
+    fun fullPageText(): String = currentLinesSnapshot().joinToString("\n") { it.text }
     fun exportFormats(formats: List<ExportFormat>) {
         val meta = mutableUiState.value.bookMeta ?: return
         if (formats.isEmpty()) return
         mutableUiState.update { it.copy(isExporting = true, statusMessage = "جارٍ تصدير الكتاب...") }
         viewModelScope.launch(Dispatchers.IO) {
-            bookExporter.exportBook(meta, formats, settingsStore.load()).onSuccess { files ->
-                mutableUiState.update { it.copy(isExporting = false, exportResults = files, statusMessage = "تم تصدير ${files.size} ملفات بنجاح") }
-            }.onFailure { err ->
-                mutableUiState.update { it.copy(isExporting = false, statusMessage = err.message ?: "تعذّر تصدير الكتاب") }
-            }
+            bookExporter.exportBook(meta, formats, settingsStore.load())
+                .onSuccess { files -> mutableUiState.update { it.copy(isExporting = false, exportResults = files, statusMessage = "تم تصدير ${files.size} ملفات بنجاح") } }
+                .onFailure { err -> mutableUiState.update { it.copy(isExporting = false, statusMessage = err.message ?: "تعذّر تصدير الكتاب") } }
         }
     }
-
-    private fun refreshFromProgress(progress: JobProgress) {
-        val state = mutableUiState.value
-        val targetPage = state.currentPageNumber
-        val updatedMeta = state.bookMeta?.copy(completedPages = progress.currentPage, status = progress.status)
-        val refreshed = if (state.activePage == null) bookStore.loadUiPage(bookId, targetPage) else state.activePage
-        val pageJustReady = state.activePage == null && refreshed != null
-        val notice = if (pageJustReady) "جهزت الصفحة $targetPage" else if (progress.status == BookStatus.COMPLETED) "اكتملت معالجة الكتاب بالكامل" else state.statusMessage
-        mutableUiState.update { current ->
-            val samePage = current.currentPageNumber == targetPage
-            current.copy(bookMeta = updatedMeta ?: current.bookMeta, activePage = if (samePage) refreshed else current.activePage, statusMessage = if (samePage) notice else current.statusMessage)
-        }
-        if (pageJustReady) prefetchNextPage(targetPage, updatedMeta?.totalPages ?: targetPage)
-    }
-
-    class Factory(
-        private val bookId: String, private val bookStore: BookStore, private val settingsStore: SettingsStore, private val bookExporter: BookExporter,
-    ) : ViewModelProvider.Factory {
+    class Factory(private val bookId: String, private val bookStore: BookStore, private val settingsStore: SettingsStore, private val bookExporter: BookExporter) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = ReaderViewModel(bookId, bookStore, settingsStore, bookExporter) as T
     }
-
-    companion object { private const val POSITION_SAVE_DEBOUNCE_MS = 400L }
 }

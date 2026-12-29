@@ -10,12 +10,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.*
 import io.github.ahanafy41.waraqa.ui.components.*
 
+private const val ADD_BOOK_LABEL_AR = "إضافة كتاب جديد"
 private const val EMPTY_LIBRARY_AR =
-    "مكتبتك فارغة حالياً. اضغط «إضافة كتاب» بالأسفل لاختيار ملف PDF أو صور صفحات."
+    "مكتبتك فارغة حالياً. اضغط «إضافة كتاب جديد» لاختيار ملف PDF أو صور صفحات."
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,20 +32,40 @@ fun LibraryScreen(
 ) {
     var pendingDelete by remember { mutableStateOf<BookMeta?>(null) }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("المكتبة", style = MaterialTheme.typography.headlineSmall) }) },
+        topBar = { LibraryTopBar(onAddBookClick) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = onAddBookClick, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("إضافة كتاب") })
+            ExtendedFloatingActionButton(
+                onClick = onAddBookClick,
+                icon = { Icon(Icons.Filled.Add, null) },
+                text = { Text("إضافة كتاب") },
+                modifier = Modifier.padding(bottom = 8.dp).clearAndSetSemantics { role = Role.Button; contentDescription = ADD_BOOK_LABEL_AR },
+            )
         },
         modifier = modifier.fillMaxSize(),
     ) { innerPadding ->
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp)) {
             ActiveJobBanner(activeJob = activeJob, onStopJob = onStopJob)
-            BookListContent(books, onOpenReader, onResumeBook, onExportBook, { pendingDelete = it }, Modifier.weight(1f))
+            BookListContent(books, onAddBookClick, onOpenReader, onResumeBook, onExportBook, { pendingDelete = it }, Modifier.weight(1f))
         }
     }
     pendingDelete?.let { target ->
         DeleteBookConfirmDialog(target, { onDeleteBook(target.bookId); pendingDelete = null }, { pendingDelete = null })
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryTopBar(onAddBookClick: () -> Unit) {
+    TopAppBar(
+        title = { Text("المكتبة", style = MaterialTheme.typography.headlineSmall) },
+        actions = {
+            IconButton(
+                onClick = onAddBookClick,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = ADD_BOOK_LABEL_AR },
+            ) { Icon(Icons.Filled.Add, contentDescription = null) }
+        },
+    )
 }
 
 @Composable
@@ -61,6 +87,7 @@ private fun ActiveJobBanner(activeJob: JobProgress, onStopJob: () -> Unit) {
 @Composable
 private fun BookListContent(
     books: List<BookMeta>,
+    onAddBookClick: () -> Unit,
     onOpenReader: (String) -> Unit,
     onResumeBook: (String) -> Unit,
     onExportBook: (BookMeta) -> Unit,
@@ -68,7 +95,7 @@ private fun BookListContent(
     modifier: Modifier = Modifier,
 ) {
     if (books.isEmpty()) {
-        EmptyLibraryCard(modifier = modifier)
+        EmptyLibraryCard(onAddBookClick = onAddBookClick, modifier = modifier)
         return
     }
     LazyColumn(
@@ -83,12 +110,13 @@ private fun BookListContent(
 }
 
 @Composable
-private fun EmptyLibraryCard(modifier: Modifier = Modifier) {
+private fun EmptyLibraryCard(onAddBookClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth().padding(24.dp)) {
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
                 Icon(Icons.Filled.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
                 Text(text = EMPTY_LIBRARY_AR, style = MaterialTheme.typography.bodyLarge)
+                AccessibleButton(label = ADD_BOOK_LABEL_AR, onClick = onAddBookClick, modifier = Modifier.fillMaxWidth())
             }
         }
     }

@@ -20,30 +20,41 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ReaderScreen(
-    viewModel: ReaderViewModel,
-    keepScreenOn: Boolean,
-    defaultExportFormats: List<ExportFormat>,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
+    viewModel: ReaderViewModel, keepScreenOn: Boolean, defaultExportFormats: List<ExportFormat>,
+    onBack: () -> Unit, modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
-    var showJumpDialog by remember { mutableStateOf(false) }
-    var showExportSheet by remember { mutableStateOf(false) }
+    val ttsController = remember(context) { ReaderTtsController(context) }
+    val dialogs = remember { ReaderDialogsState() }
     var localBanner by remember { mutableStateOf("") }
 
     KeepScreenOnEffect(keepScreenOn = keepScreenOn)
-    LaunchedEffect(uiState.currentPageNumber) {
-        listState.scrollToItem(uiState.focusedLineIndex.coerceAtLeast(0))
+    ReaderTtsEffects(uiState, listState, viewModel, ttsController)
+    ReaderScaffoldBody(uiState, listState, localBanner, viewModel, ttsController, dialogs, onBack, { localBanner = it }, modifier)
+    ReaderModalsHost(uiState, defaultExportFormats, dialogs, viewModel, ttsController) { localBanner = "" }
+}
+
+@Composable
+private fun ReaderTtsEffects(
+    uiState: ReaderUiState, listState: LazyListState, viewModel: ReaderViewModel, ttsController: ReaderTtsController,
+) {
+    DisposableEffect(ttsController) { onDispose { ttsController.release() } }
+    LaunchedEffect(uiState.currentPageNumber, uiState.focusedLineIndex) {
+        if (uiState.focusedLineIndex >= 0) listState.scrollToItem(uiState.focusedLineIndex)
     }
-    ReaderScaffoldBody(uiState, listState, localBanner, viewModel, onBack, { localBanner = it }, { showJumpDialog = true }, { showExportSheet = true }, modifier)
-    ReaderModals(
-        uiState, defaultExportFormats, showJumpDialog, showExportSheet,
-        onDismissJump = { showJumpDialog = false },
-        onJump = { page -> showJumpDialog = false; localBanner = ""; viewModel.jumpToPage(page) },
-        onStartExport = { formats -> viewModel.exportFormats(formats) },
-        onDismissExport = { showExportSheet = false },
-    )
+    LaunchedEffect(uiState.isTtsPlaying, uiState.currentPageNumber, uiState.activePage) {
+        if (!uiState.isTtsPlaying) return@LaunchedEffect
+        val rows = flattenUiPageLines(uiState.activePage, uiState.hideRunningHeaders, uiState.readingMode)
+        if (rows.isEmpty()) return@LaunchedEffect
+        ttsController.speakLines(
+            rows, uiState.focusedLineIndex, uiState.ttsSpeechRate,
+            onUtteranceStart = { idx -> viewModel.onLineFocused(idx) },
+            onPageFinished = { handleTtsPageFinished(uiState, viewModel, ttsController) },
+            onError = { msg -> viewModel.setTtsPlaying(false); viewModel.setNotice(msg) },
+        )
+    }
 }
 
 @Composable
@@ -59,56 +70,48 @@ private fun KeepScreenOnEffect(keepScreenOn: Boolean) {
 @Composable
 private fun ReaderScaffoldBody(
     uiState: ReaderUiState, listState: LazyListState, localBanner: String, viewModel: ReaderViewModel,
-    onBack: () -> Unit, onBanner: (String) -> Unit, onOpenJump: () -> Unit, onOpenExport: () -> Unit, modifier: Modifier,
+    ttsController: ReaderTtsController, dialogs: ReaderDialogsState, onBack: () -> Unit, onBanner: (String) -> Unit, modifier: Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val rows = remember(uiState.activePage, uiState.hideRunningHeaders) { flattenUiPageLines(uiState.activePage, uiState.hideRunningHeaders) }
+    val rows = remember(uiState.activePage, uiState.hideRunningHeaders, uiState.readingMode) { flattenUiPageLines(uiState.activePage, uiState.hideRunningHeaders, uiState.readingMode) }
     val isProcessing = uiState.bookMeta?.status == BookStatus.RUNNING || uiState.bookMeta?.status == BookStatus.QUEUED
     val totalPages = uiState.bookMeta?.totalPages ?: 1
+    val barActions = ReaderBarActions(
+        { ttsController.stop(); viewModel.setTtsPlaying(false); onBack() }, { dialogs.showJump = true }, { dialogs.showSearch = true },
+        { viewModel.loadToc(); dialogs.showToc = true }, { viewModel.toggleBookmarkForCurrentPosition() }, { dialogs.showAppearance = true },
+        { viewModel.toggleReadingMode() }, { onBanner(jumpToNextLandmark(viewModel, uiState.focusedLineIndex, scope, listState)) },
+        { onBanner(copyTextToClipboard(context, viewModel.fullPageText(), "تم نسخ الصفحة كاملة")) }, { dialogs.showExport = true },
+    )
     Scaffold(
-        topBar = {
-            ReaderTopBar(
-                uiState.bookMeta?.title.orEmpty(), uiState.currentPageNumber, totalPages, isProcessing, onBack, onOpenJump,
-                { onBanner(jumpToNextLandmark(viewModel, uiState.focusedLineIndex, scope, listState)) },
-                { onBanner(copyTextToClipboard(context, viewModel.fullPageText(), "تم نسخ الصفحة كاملة")) }, onOpenExport,
-            )
-        },
-        bottomBar = { ReaderBottomPaginationBar(uiState.currentPageNumber, totalPages, isProcessing, { onBanner(""); viewModel.previousPage() }, { onBanner(""); viewModel.nextPage() }) },
+        topBar = { ReaderTopBar(uiState.bookMeta?.title.orEmpty(), uiState.currentPageNumber, totalPages, isProcessing, uiState.readingMode, uiState.isCurrentPageBookmarked, barActions) },
+        bottomBar = { ReaderBottomPaginationBar(uiState.currentPageNumber, totalPages, isProcessing, uiState.isTtsPlaying, { ttsController.stop(); viewModel.setTtsPlaying(false); onBanner(""); viewModel.previousPage() }, { if (uiState.isTtsPlaying) { ttsController.stop(); viewModel.setTtsPlaying(false) } else viewModel.setTtsPlaying(true) }, { ttsController.stop(); viewModel.setTtsPlaying(false); onBanner(""); viewModel.nextPage() }) },
         modifier = modifier.fillMaxSize(),
     ) { innerPadding ->
-        ReaderPageContent(uiState, rows, listState, localBanner, viewModel, context, onBanner, Modifier.padding(innerPadding))
+        ReaderPageColumn(uiState, rows, listState, localBanner, viewModel, context, onBanner, { dialogs.editingRow = it }, Modifier.padding(innerPadding))
     }
 }
 
 @Composable
-private fun ReaderPageContent(
+private fun ReaderPageColumn(
     uiState: ReaderUiState, rows: List<ReaderLineRow>, listState: LazyListState, localBanner: String,
-    viewModel: ReaderViewModel, context: Context, onBanner: (String) -> Unit, modifier: Modifier,
+    viewModel: ReaderViewModel, context: Context, onBanner: (String) -> Unit, onEditRow: (ReaderLineRow) -> Unit, modifier: Modifier,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         ThrottledStatusBanner(message = localBanner.ifBlank { uiState.statusMessage })
         ReaderLineList(
             rows = rows, focusedLineIndex = uiState.focusedLineIndex, announceBlockRoles = uiState.announceBlockRoles,
-            onLineFocused = { viewModel.onLineFocused(it) },
-            onCopyLine = { line -> onBanner(copyTextToClipboard(context, line, "تم نسخ السطر")) },
-            emptyMessage = if (uiState.activePage == null) "جارٍ استخراج نص هذه الصفحة..." else "لا يوجد نص في هذه الصفحة.",
+            onLineFocused = { viewModel.onLineFocused(it) }, onCopyLine = { line -> onBanner(copyTextToClipboard(context, line, "تم نسخ السطر")) },
+            onEditLine = onEditRow, emptyMessage = if (uiState.activePage == null) "جارٍ استخراج نص هذه الصفحة..." else "لا يوجد نص في هذه الصفحة.",
+            fontScale = uiState.fontScale, lineSpacingMultiplier = uiState.lineSpacingMultiplier, themeMode = uiState.themeMode,
             listState = listState, modifier = Modifier.weight(1f),
         )
     }
 }
 
-@Composable
-private fun ReaderModals(
-    uiState: ReaderUiState, defaultExportFormats: List<ExportFormat>, showJumpDialog: Boolean, showExportSheet: Boolean,
-    onDismissJump: () -> Unit, onJump: (Int) -> Unit, onStartExport: (List<ExportFormat>) -> Unit, onDismissExport: () -> Unit,
-) {
-    if (showJumpDialog) {
-        JumpToPageDialog(uiState.currentPageNumber, uiState.bookMeta?.totalPages ?: 1, onDismissJump, onJump)
-    }
-    if (showExportSheet) {
-        ExportResultsSheet(defaultExportFormats, uiState.isExporting, uiState.exportResults, onStartExport, onDismissExport)
-    }
+private fun handleTtsPageFinished(uiState: ReaderUiState, viewModel: ReaderViewModel, ttsController: ReaderTtsController) {
+    val total = uiState.bookMeta?.totalPages ?: uiState.currentPageNumber
+    if (uiState.currentPageNumber < total) viewModel.nextPage() else { ttsController.stop(); viewModel.setTtsPlaying(false) }
 }
 
 private fun jumpToNextLandmark(viewModel: ReaderViewModel, currentIdx: Int, scope: CoroutineScope, listState: LazyListState): String {

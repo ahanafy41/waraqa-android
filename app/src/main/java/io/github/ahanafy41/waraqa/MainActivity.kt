@@ -69,7 +69,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(incoming: Intent?, app: WaraqaApplication) {
         if (incoming?.action != Intent.ACTION_SEND) return
+        if ((incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         val streamUri = IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java) ?: return
+        incoming.action = null
         val ready = ModelManifest.hasMandatoryModels(app.modelsDir)
         val mime = incoming.type.orEmpty()
         when {

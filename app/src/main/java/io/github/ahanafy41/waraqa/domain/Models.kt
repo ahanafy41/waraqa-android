@@ -60,12 +60,14 @@ data class BookMeta(
     val sourceType: BookSourceType,
     val persistableUri: String? = null,
     val localSourcePath: String? = null,
+    val sourceFingerprint: String? = null,
     val totalPages: Int,
     val requestedPages: List<Int> = emptyList(),
     val completedPages: Int = 0,
     val status: BookStatus = BookStatus.QUEUED,
     val lastReadPage: Int = 1,
     val lastReadLineIndex: Int = 0,
+    val bookmarks: List<BookBookmark> = emptyList(),
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 )
@@ -115,32 +117,9 @@ data class OcrConfig(
     val hapticsEnabled: Boolean = true,
     val keepScreenOn: Boolean = false,
     val autoUpdateCheckEnabled: Boolean = true,
-)
-
-@Serializable
-data class ModelDescriptor(
-    val id: String,
-    val roleLabelAr: String,
-    val hfRelativePath: String,
-    val localFileName: String,
-    val sizeBytes: Long,
-    val mandatory: Boolean,
-    val sha256: String,
-)
-
-@Serializable
-data class JobProgress(
-    val bookId: String? = null,
-    val bookTitle: String = "",
-    val currentPage: Int = 0,
-    val totalPages: Int = 0,
-    val status: BookStatus = BookStatus.QUEUED,
-    val messageAr: String = "",
-)
-
-@Serializable
-data class ExportFileResult(
-    val format: String,
-    val path: String,
-    val sizeBytes: Long = 0L,
+    val readerReadingMode: ReaderReadingMode = ReaderReadingMode.PARAGRAPH,
+    val readerFontScale: Float = 1.0f,
+    val readerLineSpacingMultiplier: Float = 1.35f,
+    val readerThemeMode: ReaderThemeMode = ReaderThemeMode.SYSTEM,
+    val ttsSpeechRate: Float = 1.0f,
 )

@@ -1,13 +1,11 @@
 package io.github.ahanafy41.waraqa.storage
 
+import io.github.ahanafy41.waraqa.domain.BookBookmark
 import io.github.ahanafy41.waraqa.domain.BookMeta
 import io.github.ahanafy41.waraqa.domain.PathSanitizer
 import io.github.ahanafy41.waraqa.domain.UiPage
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 class BookStore(private val filesDir: File) {
@@ -20,12 +18,12 @@ class BookStore(private val filesDir: File) {
     }
 
     fun bookDir(bookId: String): File {
-        validateBookId(bookId)
+        validateBookIdOrThrow(bookId)
         return PathSanitizer.requireInsideDir(booksRoot, File(booksRoot, bookId))
     }
 
     fun exportsDir(bookId: String): File {
-        validateBookId(bookId)
+        validateBookIdOrThrow(bookId)
         return PathSanitizer.requireInsideDir(exportsRoot, File(exportsRoot, bookId))
     }
 
@@ -39,7 +37,7 @@ class BookStore(private val filesDir: File) {
 
     fun saveMeta(meta: BookMeta) = synchronized(metaLock) {
         val target = PathSanitizer.requireInsideDir(booksRoot, File(bookDir(meta.bookId), META_FILE))
-        writeAtomically(target, JSON_CODEC.encodeToString(BookMeta.serializer(), meta))
+        writeTextAtomically(target, JSON_CODEC.encodeToString(BookMeta.serializer(), meta))
     }
 
     fun loadMeta(bookId: String): BookMeta? {
@@ -50,8 +48,13 @@ class BookStore(private val filesDir: File) {
 
     fun savePageJson(bookId: String, pageNumber: Int, rawPageJson: String) {
         require(pageNumber >= 1) { "pageNumber must be >= 1" }
-        writeAtomically(resolvePageFile(bookId, pageNumber), rawPageJson)
+        writeTextAtomically(resolvePageFile(bookId, pageNumber), rawPageJson)
         synchronized(cacheLock) { pageCache.remove(pageCacheKey(bookId, pageNumber)) }
+    }
+
+    fun saveUiPage(bookId: String, page: UiPage) {
+        savePageJson(bookId, page.pageNumber, JSON_CODEC.encodeToString(UiPage.serializer(), page))
+        synchronized(cacheLock) { pageCache[pageCacheKey(bookId, page.pageNumber)] = page }
     }
 
     fun loadUiPage(bookId: String, pageNumber: Int): UiPage? {
@@ -61,9 +64,7 @@ class BookStore(private val filesDir: File) {
         if (cached != null) return cached
         val pageFile = resolvePageFile(bookId, pageNumber)
         if (!pageFile.isFile) return null
-        val decoded = runCatching {
-            JSON_CODEC.decodeFromString(UiPage.serializer(), pageFile.readText(Charsets.UTF_8))
-        }.getOrNull() ?: return null
+        val decoded = runCatching { JSON_CODEC.decodeFromString(UiPage.serializer(), pageFile.readText(Charsets.UTF_8)) }.getOrNull() ?: return null
         synchronized(cacheLock) { pageCache[key] = decoded }
         return decoded
     }
@@ -71,9 +72,7 @@ class BookStore(private val filesDir: File) {
     fun loadCompletedPageNumbers(bookId: String): Set<Int> {
         val pagesDir = PathSanitizer.requireInsideDir(booksRoot, File(bookDir(bookId), PAGES_DIR))
         val entries = pagesDir.listFiles() ?: return emptySet()
-        return entries.mapNotNull { candidate ->
-            PAGE_FILE_REGEX.matchEntire(candidate.name)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 1 }
-        }.toSortedSet()
+        return entries.mapNotNull { candidate -> PAGE_FILE_REGEX.matchEntire(candidate.name)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 1 } }.toSortedSet()
     }
 
     fun updateReadingPosition(bookId: String, pageNumber: Int, lineIndex: Int, nowEpochMs: Long = System.currentTimeMillis()): BookMeta? = synchronized(metaLock) {
@@ -83,12 +82,34 @@ class BookStore(private val filesDir: File) {
         updated
     }
 
+    fun addBookmark(bookId: String, bookmark: BookBookmark): BookMeta? = synchronized(metaLock) {
+        val existing = loadMeta(bookId) ?: return@synchronized null
+        val filtered = existing.bookmarks.filterNot { it.pageNumber == bookmark.pageNumber && it.lineIndex == bookmark.lineIndex }
+        val updated = existing.copy(bookmarks = (filtered + bookmark).sortedBy { it.pageNumber }, updatedAtEpochMs = System.currentTimeMillis())
+        saveMeta(updated)
+        updated
+    }
+
+    fun removeBookmark(bookId: String, pageNumber: Int, lineIndex: Int): BookMeta? = synchronized(metaLock) {
+        val existing = loadMeta(bookId) ?: return@synchronized null
+        val filtered = existing.bookmarks.filterNot { it.pageNumber == pageNumber && it.lineIndex == lineIndex }
+        val updated = existing.copy(bookmarks = filtered, updatedAtEpochMs = System.currentTimeMillis())
+        saveMeta(updated)
+        updated
+    }
+
     fun listBooks(): List<BookMeta> {
         val entries = booksRoot.listFiles() ?: return emptyList()
-        return entries
-            .filter { dir -> dir.isDirectory }
-            .mapNotNull { dir -> runCatching { loadMeta(dir.name) }.getOrNull() }
-            .sortedByDescending { meta -> meta.updatedAtEpochMs }
+        return entries.filter { dir -> dir.isDirectory }.mapNotNull { dir -> runCatching { loadMeta(dir.name) }.getOrNull() }.sortedByDescending { it.updatedAtEpochMs }
+    }
+
+    fun findDuplicateBook(persistableUri: String?, title: String, totalPages: Int, fingerprint: String? = null): BookMeta? {
+        val books = listBooks()
+        val fp = fingerprint?.takeIf { it.isNotBlank() }
+        val uri = persistableUri?.takeIf { it.isNotBlank() }
+        return fp?.let { f -> books.firstOrNull { it.sourceFingerprint == f } }
+            ?: uri?.let { u -> books.firstOrNull { it.persistableUri == u } }
+            ?: books.firstOrNull { it.title.equals(title.trim(), ignoreCase = true) && it.totalPages == totalPages }
     }
 
     fun deleteBook(bookId: String): Boolean {
@@ -100,33 +121,8 @@ class BookStore(private val filesDir: File) {
     }
 
     private fun pageCacheKey(bookId: String, pageNumber: Int): String = "$bookId:$pageNumber"
-
-    private fun resolvePageFile(bookId: String, pageNumber: Int): File {
-        val pagesDir = File(bookDir(bookId), PAGES_DIR)
-        val fileName = String.format(Locale.US, PAGE_FILE_FORMAT, pageNumber)
-        return PathSanitizer.requireInsideDir(booksRoot, File(pagesDir, fileName))
-    }
-
-    private fun validateBookId(bookId: String) {
-        val invalid = bookId.isBlank() || bookId.contains('/') || bookId.contains('\\') || bookId.contains("..") || bookId.contains('\u0000')
-        if (invalid) throw SecurityException("Invalid bookId: $bookId")
-    }
-
-    private fun writeAtomically(targetFile: File, content: String) {
-        val parentDir = targetFile.parentFile ?: throw IllegalStateException("Missing parent directory")
-        parentDir.mkdirs()
-        val stagingFile = File(parentDir, "${targetFile.name}.${System.nanoTime()}.tmp")
-        try {
-            stagingFile.writeText(content, Charsets.UTF_8)
-            try {
-                Files.move(stagingFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(stagingFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-        } finally {
-            if (stagingFile.exists()) stagingFile.delete()
-        }
-    }
+    private fun resolvePageFile(bookId: String, pageNumber: Int): File =
+        PathSanitizer.requireInsideDir(booksRoot, File(File(bookDir(bookId), PAGES_DIR), String.format(Locale.US, PAGE_FILE_FORMAT, pageNumber)))
 
     companion object {
         private const val BOOKS_DIR = "books"

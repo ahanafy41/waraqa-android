@@ -13,8 +13,6 @@ import io.github.ahanafy41.waraqa.domain.*
 import io.github.ahanafy41.waraqa.service.OcrForegroundService
 import io.github.ahanafy41.waraqa.ui.components.ThrottledStatusBanner
 import io.github.ahanafy41.waraqa.ui.reader.*
-import java.io.File
-import java.util.UUID
 import kotlinx.coroutines.*
 
 @Composable
@@ -35,6 +33,15 @@ fun LibraryTabHost(
     LibraryListAndDialogs(app, config, hasMandatoryModels, showAddBookDialog, pendingSharedPdf, onShowAddBook, onClearSharedPdf, onOpenReader, onRequireModels)
 }
 
+private class LibraryHostState {
+    var books by mutableStateOf(emptyList<BookMeta>())
+    var notice by mutableStateOf("")
+    var exportTarget by mutableStateOf<BookMeta?>(null)
+    var isExporting by mutableStateOf(false)
+    var exportResults by mutableStateOf(emptyList<ExportFileResult>())
+    var pendingDuplicate by mutableStateOf<PendingBookSubmission?>(null)
+}
+
 @Composable
 private fun LibraryListAndDialogs(
     app: WaraqaApplication, config: OcrConfig, hasMandatoryModels: Boolean,
@@ -44,34 +51,39 @@ private fun LibraryListAndDialogs(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val guard = remember { BookCreationGuard() }
     val activeJob by OcrForegroundService.progressFlow.collectAsState()
-    var books by remember { mutableStateOf(emptyList<BookMeta>()) }
-    var libraryNotice by remember { mutableStateOf("") }
-    var exportTarget by remember { mutableStateOf<BookMeta?>(null) }
-    var isExporting by remember { mutableStateOf(false) }
-    var exportResults by remember { mutableStateOf(emptyList<ExportFileResult>()) }
-    LaunchedEffect(activeJob.bookId, activeJob.status) { books = withContext(Dispatchers.IO) { app.bookStore.listBooks() } }
+    val state = remember { LibraryHostState() }
+    LaunchedEffect(activeJob.bookId, activeJob.status) { state.books = withContext(Dispatchers.IO) { app.bookStore.listBooks() } }
     LaunchedEffect(activeJob.bookId, activeJob.currentPage) {
-        if (!activeJob.bookId.isNullOrBlank()) books = books.map { if (it.bookId == activeJob.bookId) it.copy(completedPages = activeJob.currentPage) else it }
+        if (!activeJob.bookId.isNullOrBlank()) state.books = state.books.map { if (it.bookId == activeJob.bookId) it.copy(completedPages = activeJob.currentPage) else it }
     }
-    LibraryMainContent(books, activeJob, libraryNotice, hasMandatoryModels, context, onShowAddBook, onOpenReader, onRequireModels, { t -> exportTarget = t; exportResults = emptyList() }) { id ->
-        scope.launch(Dispatchers.IO) { app.bookStore.deleteBook(id); books = app.bookStore.listBooks() }
+    LibraryMainContent(state.books, activeJob, state.notice, hasMandatoryModels, context, onShowAddBook, onOpenReader, onRequireModels, { t -> state.exportTarget = t; state.exportResults = emptyList() }) { id ->
+        scope.launch(Dispatchers.IO) { app.bookStore.deleteBook(id); state.books = app.bookStore.listBooks() }
     }
-    LibraryDialogsHost(showAddBookDialog, pendingSharedPdf, config, exportTarget, isExporting, exportResults, { onShowAddBook(false); onClearSharedPdf() }, { uris, isPdf, title, rangeExpr, formats ->
-        onShowAddBook(false); onClearSharedPdf(); libraryNotice = "جارٍ تجهيز الكتاب وبدء القراءة..."
-        launchBookCreation(scope, context, app, uris, isPdf, title, rangeExpr, formats, { books = it }, onOpenReader) { libraryNotice = it }
-    }, { target, formats -> launchBookExport(scope, app, target, formats, config, { isExporting = it }, { exportResults = it }) { libraryNotice = it } }, { exportTarget = null })
+    LibraryDialogsHost(
+        showAddBookDialog, pendingSharedPdf, config, state.exportTarget, state.isExporting, state.exportResults, state.pendingDuplicate,
+        { onShowAddBook(false); onClearSharedPdf() },
+        { u, p, t, r, f -> onShowAddBook(false); onClearSharedPdf(); state.notice = "جارٍ تجهيز الكتاب وبدء القراءة..."; launchBookCreationGuarded(scope, guard, context, app, u, p, t, r, f, { state.pendingDuplicate = it; state.notice = "" }, { state.books = it }, onOpenReader) { state.notice = it } },
+        { target, formats -> launchBookExport(scope, app, target, formats, config, { state.isExporting = it }, { state.exportResults = it }) { state.notice = it } },
+        { state.exportTarget = null }, { id -> state.pendingDuplicate = null; onOpenReader(id) },
+        { id -> state.pendingDuplicate = null; OcrForegroundService.startBookJob(context, id); onOpenReader(id) },
+        { sub -> state.pendingDuplicate = null; state.notice = "جارٍ تجهيز الكتاب وبدء القراءة..."; launchForceBookCreation(scope, guard, context, app, sub, { state.books = it }, onOpenReader) { state.notice = it } },
+        { state.pendingDuplicate = null },
+    )
 }
 
 @Composable
 private fun LibraryDialogsHost(
     showAddBookDialog: Boolean, pendingSharedPdf: Uri?, config: OcrConfig,
-    exportTarget: BookMeta?, isExporting: Boolean, exportResults: List<ExportFileResult>,
+    exportTarget: BookMeta?, isExporting: Boolean, exportResults: List<ExportFileResult>, pendingDuplicate: PendingBookSubmission?,
     onDismissAdd: () -> Unit, onConfirmAdd: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit,
     onStartExport: (BookMeta, List<ExportFormat>) -> Unit, onDismissExport: () -> Unit,
+    onOpenExisting: (String) -> Unit, onResumeDuplicate: (String) -> Unit, onAddDuplicateAsNew: (PendingBookSubmission) -> Unit, onDismissDuplicate: () -> Unit,
 ) {
     if (showAddBookDialog) AddBookDialog(pendingSharedPdf, config.defaultExportFormats, onDismissAdd, onConfirmAdd)
     if (exportTarget != null) ExportResultsSheet(config.defaultExportFormats, isExporting, exportResults, { onStartExport(exportTarget, it) }, onDismissExport)
+    if (pendingDuplicate != null) DuplicateBookDialog(pendingDuplicate.duplicate, { onOpenExisting(pendingDuplicate.duplicate.bookId) }, { onResumeDuplicate(pendingDuplicate.duplicate.bookId) }, { onAddDuplicateAsNew(pendingDuplicate) }, onDismissDuplicate)
 }
 
 @Composable
@@ -103,46 +115,33 @@ private fun launchBookExport(
     }
 }
 
-private fun launchBookCreation(
-    scope: CoroutineScope, context: Context, app: WaraqaApplication, uris: List<Uri>, isPdf: Boolean,
-    title: String, rangeExpr: String, formats: List<ExportFormat>,
+private fun launchBookCreationGuarded(
+    scope: CoroutineScope, guard: BookCreationGuard, context: Context, app: WaraqaApplication, uris: List<Uri>, isPdf: Boolean,
+    title: String, rangeExpr: String, formats: List<ExportFormat>, onDuplicate: (PendingBookSubmission) -> Unit,
     onBooksUpdated: (List<BookMeta>) -> Unit, onOpenReader: (String?) -> Unit, onError: (String) -> Unit,
 ) {
+    if (!guard.tryAcquire()) return
     scope.launch {
-        createAndStartBook(context, app, uris, isPdf, title, rangeExpr, formats)
-            .onSuccess { id -> onBooksUpdated(withContext(Dispatchers.IO) { app.bookStore.listBooks() }); onOpenReader(id) }
-            .onFailure { err -> onError(err.message ?: "تعذّر إضافة الكتاب.") }
+        try {
+            val dup = checkDuplicateSubmission(context, app, uris, isPdf, title)
+            if (dup != null) return@launch onDuplicate(PendingBookSubmission(uris, isPdf, title, rangeExpr, formats, dup))
+            createAndStartBook(context, app, uris, isPdf, title, rangeExpr, formats)
+                .onSuccess { id -> onBooksUpdated(withContext(Dispatchers.IO) { app.bookStore.listBooks() }); onOpenReader(id) }
+                .onFailure { err -> onError(err.message ?: "تعذّر إضافة الكتاب.") }
+        } finally { guard.release() }
     }
 }
 
-private suspend fun createAndStartBook(
-    context: Context, app: WaraqaApplication, sourceUris: List<Uri>, isPdf: Boolean,
-    title: String, pageRangeExpr: String, autoExportFormats: List<ExportFormat>,
-): Result<String> = withContext(Dispatchers.IO) {
-    val bookId = "book_${UUID.randomUUID().toString().replace("-", "").take(12)}"
-    val bookDir = app.bookStore.bookDir(bookId).apply { mkdirs() }
-    runCatching {
-        val (persistUri, localPath, totalPages) = prepareBookSource(app, bookDir, sourceUris, isPdf)
-        val parsed = PageRangeParser.parse(pageRangeExpr, totalPages)
-        val pages = when (parsed) {
-            is PageRangeResult.Valid -> parsed.pages
-            is PageRangeResult.Invalid -> throw IllegalArgumentException(parsed.messageAr)
-        }
-        val now = System.currentTimeMillis()
-        val meta = BookMeta(bookId, title, if (isPdf) BookSourceType.PDF else BookSourceType.IMAGES, persistUri, localPath, totalPages, pages, createdAtEpochMs = now, updatedAtEpochMs = now)
-        app.bookStore.createBook(meta)
-        OcrForegroundService.startBookJob(context, bookId, autoExportFormats)
-        bookId
-    }.onFailure { bookDir.deleteRecursively() }
-}
-
-private fun prepareBookSource(app: WaraqaApplication, bookDir: File, sourceUris: List<Uri>, isPdf: Boolean): Triple<String?, String?, Int> {
-    if (isPdf) {
-        val (persistUri, localPath) = app.pdfRenderBridge.acquirePersistableOrCopy(sourceUris.first(), File(bookDir, "source.pdf"))
-        val count = app.pdfRenderBridge.getPageCount(persistUri?.let(Uri::parse), localPath?.let(::File))
-        return Triple(persistUri, localPath, count)
+private fun launchForceBookCreation(
+    scope: CoroutineScope, guard: BookCreationGuard, context: Context, app: WaraqaApplication, sub: PendingBookSubmission,
+    onBooksUpdated: (List<BookMeta>) -> Unit, onOpenReader: (String?) -> Unit, onError: (String) -> Unit,
+) {
+    if (!guard.tryAcquire()) return
+    scope.launch {
+        try {
+            createAndStartBook(context, app, sub.uris, sub.isPdf, sub.title, sub.rangeExpr, sub.formats)
+                .onSuccess { id -> onBooksUpdated(withContext(Dispatchers.IO) { app.bookStore.listBooks() }); onOpenReader(id) }
+                .onFailure { err -> onError(err.message ?: "تعذّر إضافة الكتاب.") }
+        } finally { guard.release() }
     }
-    val imagesDir = File(bookDir, "source_images")
-    app.imageInputSource.prepareImageBatch(sourceUris, imagesDir)
-    return Triple(null, imagesDir.absolutePath, sourceUris.size)
 }

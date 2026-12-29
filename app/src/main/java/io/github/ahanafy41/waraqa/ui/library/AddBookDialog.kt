@@ -36,6 +36,7 @@ private class AddBookFormState(prefilledPdfUri: Uri?, defaultFormats: List<Expor
     var selectedFormats by mutableStateOf(defaultFormats.toSet())
     var errorMessage by mutableStateOf<String?>(null)
     var isResolvingSource by mutableStateOf(false)
+    var isSubmitting by mutableStateOf(false)
 
     fun beginSourceSelection(uris: List<Uri>, pdfSource: Boolean) {
         sourceUris = uris
@@ -80,7 +81,7 @@ fun AddBookDialog(
         onDismissRequest = onDismiss,
         title = { SectionHeading(text = "إضافة كتاب جديد") },
         text = { AddBookFormFields(form, { pdfPicker.launch(arrayOf(MIME_PDF)) }, { imagesPicker.launch(arrayOf(MIME_IMAGE)) }) },
-        confirmButton = { AccessibleButton(label = "بدء القراءة والتحويل", enabled = !form.isResolvingSource, onClick = { submitAddBook(form, onConfirm) }) },
+        confirmButton = { AccessibleButton(label = "بدء القراءة والتحويل", enabled = !form.isResolvingSource && !form.isSubmitting, onClick = { submitAddBook(form, onConfirm) }) },
         dismissButton = { AccessibleButton(label = "إلغاء", onClick = onDismiss) },
     )
 }
@@ -99,8 +100,10 @@ private suspend fun resolveAndApplyTitle(context: Context, form: AddBookFormStat
     }
 }
 private fun submitAddBook(form: AddBookFormState, onConfirm: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit) {
+    if (form.isSubmitting) return
     val issue = form.validate()
     if (issue != null) return run { form.errorMessage = issue }
+    form.isSubmitting = true
     val formats = if (form.autoExport) form.selectedFormats.toList() else emptyList()
     onConfirm(form.sourceUris, form.isPdf, form.title.trim(), form.pageRangeExpr.trim(), formats)
 }
