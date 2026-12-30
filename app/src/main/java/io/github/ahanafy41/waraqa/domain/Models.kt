@@ -122,4 +122,8 @@ data class OcrConfig(
     val readerLineSpacingMultiplier: Float = 1.35f,
     val readerThemeMode: ReaderThemeMode = ReaderThemeMode.SYSTEM,
     val ttsSpeechRate: Float = 1.0f,
+    val ttsEnginePackage: String? = null,
+    val ttsVoiceName: String? = null,
+    val ttsPitch: Float = 1.0f,
+    val ttsSleepTimerMode: TtsSleepTimerMode = TtsSleepTimerMode.OFF,
 )

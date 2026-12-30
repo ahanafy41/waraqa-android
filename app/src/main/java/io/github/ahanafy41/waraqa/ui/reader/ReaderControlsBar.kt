@@ -35,6 +35,7 @@ data class ReaderBarActions(
     val onJumpNextLandmark: () -> Unit,
     val onCopyPage: () -> Unit,
     val onOpenExportSheet: () -> Unit,
+    val onOpenAudioExport: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,6 +102,7 @@ private fun ReaderToolsMenu(
         DropdownMenuItem(text = { Text("القفز للعنوان أو الهامش التالي") }, leadingIcon = { Icon(Icons.Filled.Star, null) }, onClick = { onDismiss(); actions.onJumpNextLandmark() })
         DropdownMenuItem(text = { Text("نسخ الصفحة كاملة") }, leadingIcon = { Icon(Icons.Filled.Edit, null) }, onClick = { onDismiss(); actions.onCopyPage() })
         DropdownMenuItem(text = { Text("تصدير الكتاب") }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = { onDismiss(); actions.onOpenExportSheet() })
+        DropdownMenuItem(text = { Text("تصدير كملف صوتي (WAV)") }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = { onDismiss(); actions.onOpenAudioExport() })
     }
 }
 
@@ -108,6 +110,7 @@ private fun ReaderToolsMenu(
 fun ReaderBottomPaginationBar(
     currentPage: Int, totalPages: Int, isProcessing: Boolean, isTtsPlaying: Boolean,
     onPreviousPage: () -> Unit, onToggleTts: () -> Unit, onNextPage: () -> Unit,
+    onPreviousParagraph: () -> Unit = {}, onNextParagraph: () -> Unit = {},
 ) {
     val safeTotal = totalPages.coerceAtLeast(1)
     val prevEnabled = currentPage > 1
@@ -116,10 +119,18 @@ fun ReaderBottomPaginationBar(
     val ttsLabel = if (isTtsPlaying) "إيقاف القراءة" else "قراءة صوتية"
     val ttsDesc = if (isTtsPlaying) "إيقاف القراءة الصوتية" else "تشغيل القراءة الصوتية"
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            AccessibleTonalButton("السابقة", prevDesc, onPreviousPage, prevEnabled, Modifier.weight(1f))
-            AccessibleTonalButton(ttsLabel, ttsDesc, onToggleTts, true, Modifier.weight(1f))
-            AccessibleButton("التالية", "الصفحة التالية", onNextPage, nextEnabled, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            if (isTtsPlaying) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    AccessibleTonalButton("الفقرة السابقة", "الانتقال للفقرة السابقة", onPreviousParagraph, true, Modifier.weight(1f))
+                    AccessibleTonalButton("الفقرة التالية", "الانتقال للفقرة التالية", onNextParagraph, true, Modifier.weight(1f))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                AccessibleTonalButton("السابقة", prevDesc, onPreviousPage, prevEnabled, Modifier.weight(1f))
+                AccessibleTonalButton(ttsLabel, ttsDesc, onToggleTts, true, Modifier.weight(1f))
+                AccessibleButton("التالية", "الصفحة التالية", onNextPage, nextEnabled, Modifier.weight(1f))
+            }
         }
     }
 }

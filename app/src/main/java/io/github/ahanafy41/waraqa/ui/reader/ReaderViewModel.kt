@@ -32,7 +32,8 @@ class ReaderViewModel(
                 hideRunningHeaders = cfg.hideRunningHeaders, announceBlockRoles = cfg.announceBlockRoles,
                 readingMode = cfg.readerReadingMode, fontScale = cfg.readerFontScale,
                 lineSpacingMultiplier = cfg.readerLineSpacingMultiplier, themeMode = cfg.readerThemeMode,
-                ttsSpeechRate = cfg.ttsSpeechRate,
+                ttsSpeechRate = cfg.ttsSpeechRate, ttsPitch = cfg.ttsPitch, ttsEnginePackage = cfg.ttsEnginePackage,
+                ttsVoiceName = cfg.ttsVoiceName, ttsSleepTimerMode = cfg.ttsSleepTimerMode,
                 isCurrentPageBookmarked = meta?.bookmarks?.any { it.pageNumber == startPage } == true,
             )
             applyBookPageOpen(bookId, startPage, meta, null, bookStore, mutableUiState)
@@ -72,8 +73,7 @@ class ReaderViewModel(
         viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerReadingMode = next) } }
     }
     fun updateFontScale(scale: Float) {
-        val clamped = scale.coerceIn(0.85f, 1.8f)
-        mutableUiState.update { it.copy(fontScale = clamped) }
+        val clamped = scale.coerceIn(0.85f, 1.8f); mutableUiState.update { it.copy(fontScale = clamped) }
         viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerFontScale = clamped) } }
     }
     fun updateThemeMode(mode: ReaderThemeMode) {
@@ -81,10 +81,11 @@ class ReaderViewModel(
         viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(readerThemeMode = mode) } }
     }
     fun updateSpeechRate(rate: Float) {
-        val clamped = rate.coerceIn(0.6f, 2.0f)
-        mutableUiState.update { it.copy(ttsSpeechRate = clamped) }
+        val clamped = rate.coerceIn(0.6f, 2.0f); mutableUiState.update { it.copy(ttsSpeechRate = clamped) }
         viewModelScope.launch(Dispatchers.IO) { settingsStore.update { it.copy(ttsSpeechRate = clamped) } }
     }
+    fun applyTtsSettings(pitch: Float? = null, enginePackage: String? = null, voiceName: String? = null, updateVoiceSelection: Boolean = false, sleepMode: TtsSleepTimerMode? = null) =
+        viewModelScope.launch(Dispatchers.IO) { applyTtsSettingsUpdate(settingsStore, mutableUiState, pitch, enginePackage, voiceName, updateVoiceSelection, sleepMode) }
 
     fun searchInBook(query: String) {
         val st = mutableUiState.value

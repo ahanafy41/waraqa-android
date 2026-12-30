@@ -48,6 +48,7 @@ fun resolveExportMime(formatKey: String): String = when (formatKey) {
     "epub" -> "application/epub+zip"
     "jsonl" -> "application/x-ndjson"
     "searchable_pdf" -> "application/pdf"
+    "wav" -> "audio/wav"
     else -> "application/octet-stream"
 }
 

@@ -1,14 +1,17 @@
 package io.github.ahanafy41.waraqa.ui.reader
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import io.github.ahanafy41.waraqa.domain.ExportFormat
 
 class ReaderDialogsState {
     var showJump by mutableStateOf(false)
     var showExport by mutableStateOf(false)
+    var showAudioExport by mutableStateOf(false)
     var showSearch by mutableStateOf(false)
     var showToc by mutableStateOf(false)
     var showAppearance by mutableStateOf(false)
+    var showVoicePicker by mutableStateOf(false)
     var editingRow by mutableStateOf<ReaderLineRow?>(null)
 }
 
@@ -18,7 +21,6 @@ internal fun ReaderModalsHost(
     defaultExportFormats: List<ExportFormat>,
     dialogs: ReaderDialogsState,
     viewModel: ReaderViewModel,
-    ttsController: ReaderTtsController,
     onClearBanner: () -> Unit,
 ) {
     if (dialogs.showJump) {
@@ -35,10 +37,37 @@ internal fun ReaderModalsHost(
     if (dialogs.showToc) {
         ReaderTocSheet(uiState.tocEntries, uiState.bookMeta?.bookmarks.orEmpty(), { p, l -> dialogs.showToc = false; viewModel.jumpToPageAndLine(p, l) }, { viewModel.deleteBookmark(it) }, { dialogs.showToc = false })
     }
-    if (dialogs.showAppearance) {
-        ReaderAppearanceSheet(uiState, { viewModel.updateFontScale(it) }, { viewModel.updateThemeMode(it) }, { viewModel.toggleReadingMode() }, { r -> ttsController.setSpeechRate(r); viewModel.updateSpeechRate(r) }, { dialogs.showAppearance = false })
-    }
+    ReaderTtsModalsHost(uiState, dialogs, viewModel)
     dialogs.editingRow?.let { row ->
         EditLineDialog(row.text, { updated -> viewModel.updateLineText(row.flatIndex, updated); dialogs.editingRow = null }, { dialogs.editingRow = null })
+    }
+}
+
+@Composable
+private fun ReaderTtsModalsHost(uiState: ReaderUiState, dialogs: ReaderDialogsState, viewModel: ReaderViewModel) {
+    val context = LocalContext.current
+    if (dialogs.showAudioExport && uiState.bookMeta != null) {
+        AudioExportDialog(uiState.bookMeta) { dialogs.showAudioExport = false }
+    }
+    if (dialogs.showAppearance) {
+        ReaderAppearanceSheet(
+            uiState = uiState, onFontScaleChange = { viewModel.updateFontScale(it) },
+            onThemeModeChange = { viewModel.updateThemeMode(it) }, onToggleReadingMode = { viewModel.toggleReadingMode() },
+            onSpeechRateChange = { r -> ReaderTtsCoordinator.updateSpeechRate(context, viewModel, r) },
+            onPitchChange = { p -> ReaderTtsCoordinator.updateTtsSettings(context, viewModel, pitch = p) },
+            onSleepTimerChange = { mode -> ReaderTtsCoordinator.updateTtsSettings(context, viewModel, sleepMode = mode) },
+            onOpenVoicePicker = { dialogs.showAppearance = false; dialogs.showVoicePicker = true },
+            onDismiss = { dialogs.showAppearance = false },
+        )
+    }
+    if (dialogs.showVoicePicker) {
+        TtsVoicePickerDialog(
+            uiState.ttsEnginePackage, uiState.ttsVoiceName, uiState.ttsSpeechRate, uiState.ttsPitch,
+            onSave = { eng, voice ->
+                ReaderTtsCoordinator.updateTtsSettings(context, viewModel, enginePackage = eng, voiceName = voice, updateVoiceSelection = true)
+                dialogs.showVoicePicker = false
+            },
+            onDismiss = { dialogs.showVoicePicker = false },
+        )
     }
 }

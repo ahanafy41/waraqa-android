@@ -3,8 +3,37 @@ package io.github.ahanafy41.waraqa.ui.reader
 import io.github.ahanafy41.waraqa.domain.*
 import io.github.ahanafy41.waraqa.service.OcrForegroundService
 import io.github.ahanafy41.waraqa.storage.BookStore
+import io.github.ahanafy41.waraqa.storage.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+
+internal suspend fun applyTtsSettingsUpdate(
+    settingsStore: SettingsStore,
+    mutableUiState: MutableStateFlow<ReaderUiState>,
+    pitch: Float?,
+    enginePackage: String?,
+    voiceName: String?,
+    updateVoiceSelection: Boolean,
+    sleepMode: TtsSleepTimerMode?,
+) {
+    val clampedPitch = pitch?.coerceIn(ReaderTtsController.MIN_PITCH, ReaderTtsController.MAX_PITCH)
+    mutableUiState.update { current ->
+        current.copy(
+            ttsPitch = clampedPitch ?: current.ttsPitch,
+            ttsEnginePackage = if (updateVoiceSelection) enginePackage else current.ttsEnginePackage,
+            ttsVoiceName = if (updateVoiceSelection) voiceName else current.ttsVoiceName,
+            ttsSleepTimerMode = sleepMode ?: current.ttsSleepTimerMode,
+        )
+    }
+    settingsStore.update { cfg ->
+        cfg.copy(
+            ttsPitch = clampedPitch ?: cfg.ttsPitch,
+            ttsEnginePackage = if (updateVoiceSelection) enginePackage else cfg.ttsEnginePackage,
+            ttsVoiceName = if (updateVoiceSelection) voiceName else cfg.ttsVoiceName,
+            ttsSleepTimerMode = sleepMode ?: cfg.ttsSleepTimerMode,
+        )
+    }
+}
 
 internal fun applyBookPageOpen(
     bookId: String, safePage: Int, knownMeta: BookMeta?, explicitLine: Int?,

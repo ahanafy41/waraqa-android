@@ -26,6 +26,7 @@ import java.util.Locale
 private const val MIN_LINE_HEIGHT_DP = 48
 private const val ACTION_COPY_LINE_AR = "نسخ النص"
 private const val ACTION_EDIT_LINE_AR = "تعديل النص"
+private const val ACTION_READ_FROM_HERE_AR = "ابدأ القراءة الصوتية من هنا"
 private val RUNNING_HEADER_ROLES = setOf("HEADER", "PAGE_NUMBER")
 private val HEADING_ROLES = setOf("HEADING", "TITLE")
 
@@ -77,6 +78,7 @@ private fun appendBlockLines(block: UiBlock, rows: MutableList<ReaderLineRow>) {
 fun ReaderLineList(
     rows: List<ReaderLineRow>, focusedLineIndex: Int, announceBlockRoles: Boolean,
     onLineFocused: (Int) -> Unit, onCopyLine: (String) -> Unit, onEditLine: (ReaderLineRow) -> Unit = {},
+    onReadFromLine: (Int) -> Unit = {},
     emptyMessage: String, fontScale: Float = 1.0f, lineSpacingMultiplier: Float = 1.35f,
     themeMode: ReaderThemeMode = ReaderThemeMode.SYSTEM, listState: LazyListState = rememberLazyListState(), modifier: Modifier = Modifier,
 ) {
@@ -86,7 +88,7 @@ fun ReaderLineList(
     }
     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
         items(rows, key = { row -> row.flatIndex }) { row ->
-            ReaderLineItem(row, row.flatIndex == focusedLineIndex, announceBlockRoles, fontScale, lineSpacingMultiplier, themeMode, onLineFocused, onCopyLine, onEditLine)
+            ReaderLineItem(row, row.flatIndex == focusedLineIndex, announceBlockRoles, fontScale, lineSpacingMultiplier, themeMode, onLineFocused, onCopyLine, onEditLine, onReadFromLine)
         }
     }
 }
@@ -94,12 +96,12 @@ fun ReaderLineList(
 @Composable
 private fun ReaderLineItem(
     row: ReaderLineRow, isSelected: Boolean, announceBlockRoles: Boolean, fontScale: Float, lineSpacingMultiplier: Float,
-    themeMode: ReaderThemeMode, onLineFocused: (Int) -> Unit, onCopyLine: (String) -> Unit, onEditLine: (ReaderLineRow) -> Unit,
+    themeMode: ReaderThemeMode, onLineFocused: (Int) -> Unit, onCopyLine: (String) -> Unit, onEditLine: (ReaderLineRow) -> Unit, onReadFromLine: (Int) -> Unit,
 ) {
     val spokenText = if (announceBlockRoles && row.isBlockStart && row.blockPrefixAr != null) "${row.blockPrefixAr}: ${row.text}" else row.text
     val (bg, fg) = resolveReaderColors(themeMode, isSelected)
     val baseSize = MaterialTheme.typography.bodyLarge.fontSize.value * fontScale
-    Surface(color = bg, shape = MaterialTheme.shapes.small, modifier = buildLineSemanticsModifier(row, spokenText, onLineFocused, onCopyLine, onEditLine)) {
+    Surface(color = bg, shape = MaterialTheme.shapes.small, modifier = buildLineSemanticsModifier(row, spokenText, onLineFocused, onCopyLine, onEditLine, onReadFromLine)) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             if (row.isBlockStart && row.blockPrefixAr != null) {
                 Text(text = row.blockPrefixAr, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -118,7 +120,8 @@ private fun resolveReaderColors(themeMode: ReaderThemeMode, isSelected: Boolean)
 }
 
 private fun buildLineSemanticsModifier(
-    row: ReaderLineRow, spokenText: String, onLineFocused: (Int) -> Unit, onCopyLine: (String) -> Unit, onEditLine: (ReaderLineRow) -> Unit,
+    row: ReaderLineRow, spokenText: String, onLineFocused: (Int) -> Unit, onCopyLine: (String) -> Unit,
+    onEditLine: (ReaderLineRow) -> Unit, onReadFromLine: (Int) -> Unit,
 ): Modifier = Modifier
     .fillMaxWidth()
     .defaultMinSize(minHeight = MIN_LINE_HEIGHT_DP.dp)
@@ -128,6 +131,7 @@ private fun buildLineSemanticsModifier(
         if (row.isHeading) heading()
         contentDescription = spokenText
         customActions = listOf(
+            CustomAccessibilityAction(ACTION_READ_FROM_HERE_AR) { onReadFromLine(row.flatIndex); true },
             CustomAccessibilityAction(ACTION_COPY_LINE_AR) { onCopyLine(row.text); true },
             CustomAccessibilityAction(ACTION_EDIT_LINE_AR) { onEditLine(row); true },
         )
