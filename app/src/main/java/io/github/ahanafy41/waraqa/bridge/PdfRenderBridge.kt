@@ -19,12 +19,12 @@ class PdfRenderBridge(private val context: Context) {
     private var cachedRenderer: PdfRenderer? = null
 
     fun acquirePersistableOrCopy(uri: Uri, targetFallbackFile: File): Pair<String?, String?> {
-        val persisted = runCatching {
+        val persisted = uri.scheme != SCHEME_FILE && runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             true
         }.getOrDefault(false)
         if (persisted) return Pair(uri.toString(), null)
-        copyUriToFile(uri, targetFallbackFile)
+        PdfUriOpener.copyPdfUriToFile(context, uri, targetFallbackFile)
         return Pair(null, targetFallbackFile.absolutePath)
     }
 
@@ -46,9 +46,12 @@ class PdfRenderBridge(private val context: Context) {
         val existing = cachedRenderer
         if (existing != null && cachedSourceKey == sourceKey) return existing
         closeCachedRendererLocked()
-        val descriptor = openDescriptor(sourceUri, fallbackFile)
+        val descriptor = PdfUriOpener.openPdfDescriptor(context, sourceUri, fallbackFile)
         val renderer = try {
             PdfRenderer(descriptor)
+        } catch (exc: SecurityException) {
+            runCatching { descriptor.close() }
+            throw IllegalStateException(ERR_PASSWORD_AR, exc)
         } catch (exc: Throwable) {
             runCatching { descriptor.close() }
             throw exc
@@ -99,31 +102,9 @@ class PdfRenderBridge(private val context: Context) {
         }
     }
 
-    private fun openDescriptor(sourceUri: Uri?, fallbackFile: File?): ParcelFileDescriptor {
-        if (sourceUri != null) {
-            val uriDesc = runCatching { context.contentResolver.openFileDescriptor(sourceUri, READ_MODE) }.getOrNull()
-            if (uriDesc != null) return uriDesc
-        }
-        if (fallbackFile != null && fallbackFile.isFile) {
-            return ParcelFileDescriptor.open(fallbackFile, ParcelFileDescriptor.MODE_READ_ONLY)
-        }
-        throw IOException(ERR_CORRUPT_AR)
-    }
-
-    private fun copyUriToFile(uri: Uri, targetFile: File) {
-        targetFile.parentFile?.mkdirs()
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException(ERR_CORRUPT_AR)
-        input.use { source ->
-            FileOutputStream(targetFile).use { sink -> source.copyTo(sink, COPY_BUFFER_BYTES) }
-        }
-    }
-
     private inline fun <T> runGuardedPdf(action: () -> T): T = synchronized(rendererLock) {
         try {
             action()
-        } catch (exc: SecurityException) {
-            closeCachedRendererLocked()
-            throw IllegalStateException(ERR_PASSWORD_AR, exc)
         } catch (exc: IOException) {
             closeCachedRendererLocked()
             throw IllegalStateException(ERR_CORRUPT_AR, exc)
@@ -134,12 +115,11 @@ class PdfRenderBridge(private val context: Context) {
     }
 
     companion object {
-        private const val READ_MODE: String = "r"
+        private const val SCHEME_FILE: String = "file"
         private const val TARGET_DPI_SCALE: Float = 165f / 72f
         private const val MAX_RENDER_DIM: Float = 1800f
         private const val JPEG_QUALITY: Int = 90
         private const val PNG_QUALITY: Int = 100
-        private const val COPY_BUFFER_BYTES: Int = 262_144
         private const val ERR_PASSWORD_AR: String = "هذا الملف محمي بكلمة مرور ولا يمكن فتحه حالياً."
         private const val ERR_CORRUPT_AR: String = "تعذّر قراءة ملف PDF؛ قد يكون تالفاً أو غير مدعوم."
         private const val ERR_INVALID_PAGE_AR: String = "رقم الصفحة المطلوب خارج نطاق صفحات الملف."

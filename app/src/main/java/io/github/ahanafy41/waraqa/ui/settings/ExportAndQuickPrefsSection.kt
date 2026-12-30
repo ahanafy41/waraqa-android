@@ -36,6 +36,7 @@ fun ExportAndQuickPrefsSection(
             modifier = Modifier.fillMaxWidth(),
         )
         DefaultFormatsBlock(config = config, onUpdateConfig = onUpdateConfig)
+        ExternalOpenDefaultsBlock(config = config, onUpdateConfig = onUpdateConfig)
         QuickImageDefaultsBlock(config = config, onUpdateConfig = onUpdateConfig)
     }
 }
@@ -58,6 +59,19 @@ private fun DefaultFormatsBlock(
             },
         )
     }
+}
+
+@Composable
+private fun ExternalOpenDefaultsBlock(
+    config: OcrConfig,
+    onUpdateConfig: ((OcrConfig) -> OcrConfig) -> Unit,
+) {
+    Text(text = "الفتح المباشر من مدير الملفات", style = MaterialTheme.typography.titleMedium)
+    AccessibleCheckboxRow(
+        label = "بدء تحويل PDF تلقائياً عند فتحه من مدير الملفات",
+        checked = config.autoStartExternalPdf,
+        onCheckedChange = { enabled -> onUpdateConfig { it.copy(autoStartExternalPdf = enabled) } },
+    )
 }
 
 @Composable

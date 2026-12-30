@@ -30,7 +30,7 @@ private const val DEFAULT_EXPORT_FILENAME = "waraqa_quick_image.txt"
 
 @Composable
 fun QuickImageScreen(
-    viewModel: QuickImageViewModel, sharedImageUri: Uri? = null, onSharedImageConsumed: () -> Unit = {},
+    viewModel: QuickImageViewModel, sharedImageUris: List<Uri> = emptyList(), onSharedImageConsumed: () -> Unit = {},
     onOpenModelSetup: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -44,7 +44,7 @@ fun QuickImageScreen(
         if (uri != null) localNotice = saveTextToSafUri(context, viewModel.fullExtractedText(), uri)
     }
     LaunchedEffect(Unit) { viewModel.refreshModelReadiness() }
-    LaunchedEffect(sharedImageUri) { if (sharedImageUri != null) { localNotice = ""; viewModel.readImage(sharedImageUri); onSharedImageConsumed() } }
+    LaunchedEffect(sharedImageUris) { if (sharedImageUris.isNotEmpty()) { localNotice = ""; viewModel.readImages(sharedImageUris); onSharedImageConsumed() } }
     LaunchedEffect(uiState.resultGeneration) { if (uiState.resultGeneration > 0 && uiState.lines.isNotEmpty()) runCatching { firstLineFocus.requestFocus() } }
     QuickImageScaffold(
         uiState, localNotice.ifBlank { uiState.statusMessage }, firstLineFocus, onOpenModelSetup, { imagePicker.launch(arrayOf(MIME_IMAGE)) },

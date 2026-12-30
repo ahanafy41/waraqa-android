@@ -117,6 +117,7 @@ data class OcrConfig(
     val hapticsEnabled: Boolean = true,
     val keepScreenOn: Boolean = false,
     val autoUpdateCheckEnabled: Boolean = true,
+    val autoStartExternalPdf: Boolean = true,
     val readerReadingMode: ReaderReadingMode = ReaderReadingMode.PARAGRAPH,
     val readerFontScale: Float = 1.0f,
     val readerLineSpacingMultiplier: Float = 1.35f,

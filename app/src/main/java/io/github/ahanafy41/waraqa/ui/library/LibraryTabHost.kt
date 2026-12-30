@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.ahanafy41.waraqa.WaraqaApplication
 import io.github.ahanafy41.waraqa.domain.*
+import io.github.ahanafy41.waraqa.intake.LibraryPrefillSource
 import io.github.ahanafy41.waraqa.service.OcrForegroundService
 import io.github.ahanafy41.waraqa.ui.components.ThrottledStatusBanner
 import io.github.ahanafy41.waraqa.ui.reader.*
@@ -18,8 +19,8 @@ import kotlinx.coroutines.*
 @Composable
 fun LibraryTabHost(
     app: WaraqaApplication, config: OcrConfig, hasMandatoryModels: Boolean,
-    showAddBookDialog: Boolean, pendingSharedPdf: Uri?, activeReaderBookId: String?,
-    onShowAddBook: (Boolean) -> Unit, onClearSharedPdf: () -> Unit,
+    showAddBookDialog: Boolean, pendingPrefill: LibraryPrefillSource?, activeReaderBookId: String?,
+    onShowAddBook: (Boolean) -> Unit, onClearPrefill: () -> Unit,
     onOpenReader: (String?) -> Unit, onRequireModels: () -> Unit,
 ) {
     if (activeReaderBookId != null) {
@@ -30,7 +31,7 @@ fun LibraryTabHost(
         ReaderScreen(readerVm, config.keepScreenOn, config.defaultExportFormats, onBack = { onOpenReader(null) })
         return
     }
-    LibraryListAndDialogs(app, config, hasMandatoryModels, showAddBookDialog, pendingSharedPdf, onShowAddBook, onClearSharedPdf, onOpenReader, onRequireModels)
+    LibraryListAndDialogs(app, config, hasMandatoryModels, showAddBookDialog, pendingPrefill, onShowAddBook, onClearPrefill, onOpenReader, onRequireModels)
 }
 
 private class LibraryHostState {
@@ -45,8 +46,8 @@ private class LibraryHostState {
 @Composable
 private fun LibraryListAndDialogs(
     app: WaraqaApplication, config: OcrConfig, hasMandatoryModels: Boolean,
-    showAddBookDialog: Boolean, pendingSharedPdf: Uri?,
-    onShowAddBook: (Boolean) -> Unit, onClearSharedPdf: () -> Unit,
+    showAddBookDialog: Boolean, pendingPrefill: LibraryPrefillSource?,
+    onShowAddBook: (Boolean) -> Unit, onClearPrefill: () -> Unit,
     onOpenReader: (String?) -> Unit, onRequireModels: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -62,9 +63,9 @@ private fun LibraryListAndDialogs(
         scope.launch(Dispatchers.IO) { app.bookStore.deleteBook(id); state.books = app.bookStore.listBooks() }
     }
     LibraryDialogsHost(
-        showAddBookDialog, pendingSharedPdf, config, state.exportTarget, state.isExporting, state.exportResults, state.pendingDuplicate,
-        { onShowAddBook(false); onClearSharedPdf() },
-        { u, p, t, r, f -> onShowAddBook(false); onClearSharedPdf(); state.notice = "جارٍ تجهيز الكتاب وبدء القراءة..."; launchBookCreationGuarded(scope, guard, context, app, u, p, t, r, f, { state.pendingDuplicate = it; state.notice = "" }, { state.books = it }, onOpenReader) { state.notice = it } },
+        showAddBookDialog, pendingPrefill, config, state.exportTarget, state.isExporting, state.exportResults, state.pendingDuplicate,
+        { onShowAddBook(false); onClearPrefill() },
+        { u, p, t, r, f -> onShowAddBook(false); onClearPrefill(); state.notice = "جارٍ تجهيز الكتاب وبدء القراءة..."; launchBookCreationGuarded(scope, guard, context, app, u, p, t, r, f, { state.pendingDuplicate = it; state.notice = "" }, { state.books = it }, onOpenReader) { state.notice = it } },
         { target, formats -> launchBookExport(scope, app, target, formats, config, { state.isExporting = it }, { state.exportResults = it }) { state.notice = it } },
         { state.exportTarget = null }, { id -> state.pendingDuplicate = null; onOpenReader(id) },
         { id -> state.pendingDuplicate = null; OcrForegroundService.startBookJob(context, id); onOpenReader(id) },
@@ -75,13 +76,13 @@ private fun LibraryListAndDialogs(
 
 @Composable
 private fun LibraryDialogsHost(
-    showAddBookDialog: Boolean, pendingSharedPdf: Uri?, config: OcrConfig,
+    showAddBookDialog: Boolean, pendingPrefill: LibraryPrefillSource?, config: OcrConfig,
     exportTarget: BookMeta?, isExporting: Boolean, exportResults: List<ExportFileResult>, pendingDuplicate: PendingBookSubmission?,
     onDismissAdd: () -> Unit, onConfirmAdd: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit,
     onStartExport: (BookMeta, List<ExportFormat>) -> Unit, onDismissExport: () -> Unit,
     onOpenExisting: (String) -> Unit, onResumeDuplicate: (String) -> Unit, onAddDuplicateAsNew: (PendingBookSubmission) -> Unit, onDismissDuplicate: () -> Unit,
 ) {
-    if (showAddBookDialog) AddBookDialog(pendingSharedPdf, config.defaultExportFormats, onDismissAdd, onConfirmAdd)
+    if (showAddBookDialog) AddBookDialog(pendingPrefill, config.defaultExportFormats, onDismissAdd, onConfirmAdd)
     if (exportTarget != null) ExportResultsSheet(config.defaultExportFormats, isExporting, exportResults, { onStartExport(exportTarget, it) }, onDismissExport)
     if (pendingDuplicate != null) DuplicateBookDialog(pendingDuplicate.duplicate, { onOpenExisting(pendingDuplicate.duplicate.bookId) }, { onResumeDuplicate(pendingDuplicate.duplicate.bookId) }, { onAddDuplicateAsNew(pendingDuplicate) }, onDismissDuplicate)
 }

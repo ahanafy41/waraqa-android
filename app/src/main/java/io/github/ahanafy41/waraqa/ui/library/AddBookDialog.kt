@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.ahanafy41.waraqa.domain.*
+import io.github.ahanafy41.waraqa.intake.LibraryPrefillSource
 import io.github.ahanafy41.waraqa.ui.components.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -27,10 +28,10 @@ private const val MIME_IMAGE = "image/*"
 private const val ERR_NO_SOURCE_AR = "يرجى اختيار ملف PDF أو صور صفحات أولاً."
 private const val ERR_NO_TITLE_AR = "يرجى إدخال عنوان للكتاب."
 
-private class AddBookFormState(prefilledPdfUri: Uri?, defaultFormats: List<ExportFormat>) {
-    var sourceUris by mutableStateOf(listOfNotNull(prefilledPdfUri))
-    var isPdf by mutableStateOf(prefilledPdfUri != null)
-    var title by mutableStateOf("")
+private class AddBookFormState(prefilled: LibraryPrefillSource?, defaultFormats: List<ExportFormat>) {
+    var sourceUris by mutableStateOf(prefilled?.uris.orEmpty())
+    var isPdf by mutableStateOf(prefilled?.isPdf ?: false)
+    var title by mutableStateOf(prefilled?.suggestedTitle.orEmpty())
     var pageRangeExpr by mutableStateOf("")
     var autoExport by mutableStateOf(false)
     var selectedFormats by mutableStateOf(defaultFormats.toSet())
@@ -60,16 +61,17 @@ private class AddBookFormState(prefilledPdfUri: Uri?, defaultFormats: List<Expor
 
 @Composable
 fun AddBookDialog(
-    prefilledPdfUri: Uri? = null, defaultExportFormats: List<ExportFormat> = emptyList(),
+    prefilledSource: LibraryPrefillSource? = null, defaultExportFormats: List<ExportFormat> = emptyList(),
     onDismiss: () -> Unit, onConfirm: (List<Uri>, Boolean, String, String, List<ExportFormat>) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val form = remember(prefilledPdfUri) { AddBookFormState(prefilledPdfUri, defaultExportFormats) }
-    LaunchedEffect(prefilledPdfUri) {
-        val initialUri = prefilledPdfUri ?: return@LaunchedEffect
+    val form = remember(prefilledSource) { AddBookFormState(prefilledSource, defaultExportFormats) }
+    LaunchedEffect(prefilledSource) {
+        val uris = prefilledSource?.uris.orEmpty()
+        if (uris.isEmpty() || form.title.isNotBlank()) return@LaunchedEffect
         form.isResolvingSource = true
-        resolveAndApplyTitle(context, form, listOf(initialUri))
+        resolveAndApplyTitle(context, form, uris)
     }
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) applyPickedSelection(scope, context, form, listOf(uri), pdfSource = true)
