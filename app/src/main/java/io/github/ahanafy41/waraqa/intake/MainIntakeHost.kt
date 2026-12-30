@@ -4,11 +4,16 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import io.github.ahanafy41.waraqa.WaraqaApplication
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 private const val MSG_MODELS_REQUIRED_AR = "يرجى تحميل النماذج الأساسية أولاً لفتح الملف تلقائياً."
 private const val MSG_QUICK_IMAGE_AR = "جارٍ قراءة الصورة تلقائياً..."
 private const val MSG_MULTI_IMAGES_AR = "تم استقبال عدة صور؛ اختر طريقة القراءة."
+private const val MSG_DISPATCH_FAILED_AR = "تعذّر فتح الملف الوارد. يرجى المحاولة مرة أخرى."
 
 @Composable
 fun MainIntakeEffect(
@@ -17,6 +22,7 @@ fun MainIntakeEffect(
     onOpenReader: (String) -> Unit, onShowAddBookDialog: (LibraryPrefillSource) -> Unit,
     onOpenQuickImages: (List<Uri>) -> Unit, onRequireModels: () -> Unit,
 ) {
+    val dispatchScope = rememberCoroutineScope()
     val request = coordinator.pendingRequest
     LaunchedEffect(request, hasMandatoryModels) {
         if (request == null) return@LaunchedEffect
@@ -30,10 +36,33 @@ fun MainIntakeEffect(
             onRequireModels()
             return@LaunchedEffect
         }
-        coordinator.consumePendingRequest()
-        dispatchSupportedRequest(coordinator, context, app, request, autoStartExternalPdf, onOpenReader, onShowAddBookDialog, onOpenQuickImages)
+        launchDetachedDispatch(
+            dispatchScope, coordinator, context, app, request, autoStartExternalPdf,
+            onOpenReader, onShowAddBookDialog, onOpenQuickImages,
+        )
     }
     MultiImageRouteOverlay(coordinator, onShowAddBookDialog, onOpenQuickImages)
+}
+
+private fun launchDetachedDispatch(
+    dispatchScope: CoroutineScope, coordinator: MainIntakeCoordinator, context: Context,
+    app: WaraqaApplication, target: IncomingFileRequest, autoStartExternalPdf: Boolean,
+    onOpenReader: (String) -> Unit, onShowAddBookDialog: (LibraryPrefillSource) -> Unit,
+    onOpenQuickImages: (List<Uri>) -> Unit,
+) {
+    coordinator.consumePendingRequest()
+    dispatchScope.launch {
+        try {
+            dispatchSupportedRequest(
+                coordinator, context, app, target, autoStartExternalPdf,
+                onOpenReader, onShowAddBookDialog, onOpenQuickImages,
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            coordinator.intakeNotice = MSG_DISPATCH_FAILED_AR
+        }
+    }
 }
 
 @Composable
@@ -61,13 +90,9 @@ private fun MultiImageRouteOverlay(
 }
 
 private suspend fun dispatchSupportedRequest(
-    coordinator: MainIntakeCoordinator,
-    context: Context,
-    app: WaraqaApplication,
-    request: IncomingFileRequest,
-    autoStartExternalPdf: Boolean,
-    onOpenReader: (String) -> Unit,
-    onShowAddBookDialog: (LibraryPrefillSource) -> Unit,
+    coordinator: MainIntakeCoordinator, context: Context, app: WaraqaApplication,
+    request: IncomingFileRequest, autoStartExternalPdf: Boolean,
+    onOpenReader: (String) -> Unit, onShowAddBookDialog: (LibraryPrefillSource) -> Unit,
     onOpenQuickImages: (List<Uri>) -> Unit,
 ) {
     when (request) {
@@ -87,13 +112,9 @@ private suspend fun dispatchSupportedRequest(
 }
 
 private suspend fun handlePdfBook(
-    coordinator: MainIntakeCoordinator,
-    context: Context,
-    app: WaraqaApplication,
-    file: StagedIncomingFile,
-    autoStartExternalPdf: Boolean,
-    onOpenReader: (String) -> Unit,
-    onShowAddBookDialog: (LibraryPrefillSource) -> Unit,
+    coordinator: MainIntakeCoordinator, context: Context, app: WaraqaApplication,
+    file: StagedIncomingFile, autoStartExternalPdf: Boolean,
+    onOpenReader: (String) -> Unit, onShowAddBookDialog: (LibraryPrefillSource) -> Unit,
 ) {
     when (val res = coordinator.resolveExternalPdfAction(context, app, file, autoStartExternalPdf)) {
         is ExternalPdfResolution.OpenExisting -> {

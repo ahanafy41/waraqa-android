@@ -58,14 +58,14 @@ class MainActivity : ComponentActivity() {
         requestNotificationsIfNeeded()
         val app = application as WaraqaApplication
         if (!ModelManifest.hasMandatoryModels(app.modelsDir)) selectedTab.value = AppTab.SETTINGS
-        intakeCoordinator.acceptIncomingIntent(lifecycleScope, applicationContext, intent)
+        intakeCoordinator.acceptIncomingIntent(lifecycleScope, this, intent)
         setContent { WaraqaTheme { WaraqaAppHost(app) } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intakeCoordinator.acceptIncomingIntent(lifecycleScope, applicationContext, intent)
+        intakeCoordinator.acceptIncomingIntent(lifecycleScope, this, intent)
     }
 
     private fun requestNotificationsIfNeeded() {
