@@ -1,66 +1,91 @@
 #!/usr/bin/env python3
-"""Zero-dependency production rules verifier for CODE-1..3, SEC-1..4, and TEST-5."""
+"""Zero-dependency production rules verifier for CODE-1..5, SEC-1..4, and TEST-5."""
 
 import argparse
 import os
+from pathlib import Path
 import shlex
 import subprocess
 import sys
-from pathlib import Path
 
-from brace_lang_checks import BRACE_EXTENSIONS, check_brace_language
+from brace_header_parser import extract_sfc_scripts
+from brace_lang_checks import check_brace_language
+from lua_checks import check_lua_file
 from python_ast_checks import check_python_ast
+from rules_config import (
+    AuditResult,
+    BRACE_EXTENSIONS,
+    EXIT_FAIL,
+    EXIT_OK,
+    IGNORED_DIRS,
+    LUA_EXTENSIONS,
+    MAX_FILE_LINES,
+    PYTHON_EXTENSIONS,
+    SFC_EXTENSIONS,
+    SHELL_EXTENSIONS,
+    WARN_FILE_LINES,
+    is_auditable_file,
+    is_secret_config_file,
+)
 from security_checks import check_secret_lines, validate_target_path
-
-MAX_FILE_LINES = 150
-EXIT_OK = 0
-EXIT_FAIL = 1
-CODE_EXTENSIONS = frozenset({
-    ".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".kt", ".go", ".rs",
-    ".c", ".cpp", ".h", ".hpp", ".sh", ".lua", ".rb", ".php", ".cs",
-})
-IGNORED_DIRS = frozenset({
-    ".git", ".gradle", ".idea", ".next", ".cache",
-    ".pytest_cache", ".mypy_cache", ".venv", "venv",
-    "node_modules", "__pycache__", "dist", "build",
-    "target", "out", "bin", "obj",
-})
+from shell_checks import check_shell_file
 
 
 def iter_code_files(root_dir: Path) -> list[Path]:
-    """Collect code files strictly contained inside root_dir."""
+    """Collect auditable code and secret-config files strictly inside root_dir."""
     if root_dir.is_file():
-        return [root_dir] if root_dir.suffix in CODE_EXTENSIONS else []
+        return [root_dir] if is_auditable_file(root_dir) else []
     collected_files: list[Path] = []
     for current_root, dir_names, file_names in os.walk(root_dir):
         dir_names[:] = sorted(name for name in dir_names if name not in IGNORED_DIRS)
         for file_name in sorted(file_names):
             candidate = (Path(current_root) / file_name).resolve()
-            if candidate.suffix not in CODE_EXTENSIONS:
+            if not is_auditable_file(candidate):
                 continue
             if root_dir in candidate.parents:
                 collected_files.append(candidate)
     return collected_files
 
 
-def audit_single_file(file_path: Path) -> list[str]:
-    """Run line-count, secret, and structural checks on one code file."""
+def _check_file_length(file_path: Path, line_count: int, result: AuditResult) -> None:
+    """Enforce CODE-1 file review threshold (300) and hard cap (450)."""
+    if line_count > MAX_FILE_LINES:
+        result.errors.append(
+            f"CODE-1: {file_path} has {line_count} lines (max {MAX_FILE_LINES})"
+        )
+    elif line_count > WARN_FILE_LINES:
+        result.warnings.append(
+            f"CODE-1: {file_path} has {line_count} lines (review threshold {WARN_FILE_LINES})"
+        )
+
+
+def audit_single_file(file_path: Path) -> AuditResult:
+    """Run line-count, secret, and language-specific structural checks on one file."""
+    result = AuditResult()
     try:
         source_text = file_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        return [f"SEC-2: Cannot read {file_path}: {exc}"]
+        result.errors.append(f"SEC-2: Cannot read {file_path}: {exc}")
+        return result
     lines = source_text.splitlines()
-    violations: list[str] = []
-    if len(lines) > MAX_FILE_LINES:
-        violations.append(
-            f"CODE-1: {file_path} has {len(lines)} lines (max {MAX_FILE_LINES})"
-        )
-    violations.extend(check_secret_lines(file_path, lines))
-    if file_path.suffix == ".py":
-        violations.extend(check_python_ast(file_path, source_text))
-    elif file_path.suffix in BRACE_EXTENSIONS:
-        violations.extend(check_brace_language(file_path, source_text))
-    return violations
+    if is_secret_config_file(file_path):
+        result.errors.extend(check_secret_lines(file_path, lines, is_config=True))
+        return result
+    _check_file_length(file_path, len(lines), result)
+    result.errors.extend(check_secret_lines(file_path, lines))
+    suffix = file_path.suffix
+    if suffix in PYTHON_EXTENSIONS:
+        result.extend(check_python_ast(file_path, source_text))
+    elif suffix in BRACE_EXTENSIONS:
+        result.extend(check_brace_language(file_path, source_text))
+    elif suffix in SFC_EXTENSIONS:
+        script_source = extract_sfc_scripts(source_text)
+        result.extend(check_brace_language(file_path, script_source))
+    elif suffix in LUA_EXTENSIONS:
+        result.extend(check_lua_file(file_path, source_text))
+    elif suffix in SHELL_EXTENSIONS:
+        result.extend(check_shell_file(file_path, source_text))
+    return result
 
 
 def run_project_tests(work_dir: Path, test_cmd: str) -> list[str]:
@@ -84,7 +109,7 @@ def run_project_tests(work_dir: Path, test_cmd: str) -> list[str]:
 
 
 def collect_target_files(raw_targets: list[str]) -> tuple[list[Path], list[Path]]:
-    """Validate target paths and deduplicate discovered code files."""
+    """Validate target paths and deduplicate discovered auditable files."""
     resolved_targets = [validate_target_path(raw_path) for raw_path in raw_targets]
     seen: set[Path] = set()
     code_files: list[Path] = []
@@ -105,7 +130,36 @@ def parse_cli_args(argv: list[str]) -> argparse.Namespace:
         help="Target project directories or code files.",
     )
     parser.add_argument("--test-cmd", default="", help="Optional test command to run.")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Treat advisory review warnings as blocking failures.",
+    )
     return parser.parse_args(argv)
+
+
+def _print_summary(report: AuditResult, file_count: int, strict: bool) -> int:
+    """Print findings separated by severity and return process exit code."""
+    for warning in report.warnings:
+        print(f"WARNING: {warning}")
+    for error in report.errors:
+        print(f"ERROR: {error}")
+    err_count = len(report.errors)
+    warn_count = len(report.warnings)
+    if err_count or (strict and warn_count):
+        print(
+            f"FAIL: {err_count} error(s), {warn_count} warning(s) "
+            f"across {file_count} file(s)."
+        )
+        return EXIT_FAIL
+    if warn_count:
+        print(
+            f"PASS WITH WARNINGS: 0 errors, {warn_count} warning(s) "
+            f"across {file_count} file(s). Review warnings above."
+        )
+        return EXIT_OK
+    print(f"PASS: 0 errors, 0 warnings across {file_count} file(s).")
+    return EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -116,18 +170,12 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_FAIL
-    all_violations: list[str] = []
+    report = AuditResult()
     for code_file in code_files:
-        all_violations.extend(audit_single_file(code_file))
+        report.extend(audit_single_file(code_file))
     if args.test_cmd:
-        all_violations.extend(run_project_tests(resolved_targets[0], args.test_cmd))
-    if all_violations:
-        for violation in all_violations:
-            print(violation)
-        print(f"FAIL: {len(all_violations)} violation(s) across {len(code_files)} file(s).")
-        return EXIT_FAIL
-    print(f"PASS: 0 violations across {len(code_files)} file(s).")
-    return EXIT_OK
+        report.errors.extend(run_project_tests(resolved_targets[0], args.test_cmd))
+    return _print_summary(report, len(code_files), args.strict)
 
 
 if __name__ == "__main__":

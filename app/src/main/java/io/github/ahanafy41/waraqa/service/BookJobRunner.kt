@@ -1,9 +1,43 @@
 package io.github.ahanafy41.waraqa.service
 
-import io.github.ahanafy41.waraqa.domain.*
+import io.github.ahanafy41.waraqa.domain.BookMeta
+import io.github.ahanafy41.waraqa.domain.BookStatus
+import io.github.ahanafy41.waraqa.domain.ExportFormat
+import io.github.ahanafy41.waraqa.domain.JobProgress
+import io.github.ahanafy41.waraqa.domain.MemoryPolicy
+import io.github.ahanafy41.waraqa.domain.OcrConfig
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.*
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+data class BookRunRequest(
+    val bookId: String,
+    val config: OcrConfig,
+    val engineConfigJson: String,
+    val autoExportFormats: List<ExportFormat> = emptyList(),
+)
+
+private data class PageStepParams(
+    val bookMeta: BookMeta,
+    val pageNumber: Int,
+    val upcomingPage: Int?,
+    val prefetcher: PageRenderPrefetcher,
+    val request: BookRunRequest,
+)
+
+private data class TerminalReport(
+    val meta: BookMeta,
+    val completedCount: Int,
+    val total: Int,
+    val status: BookStatus,
+    val msgAr: String,
+)
 
 class BookJobRunner(
     private val bookRepository: BookRepository,
@@ -16,65 +50,121 @@ class BookJobRunner(
     private val onPageTiming: (Int, Long, Long, Long) -> Unit = { _, _, _, _ -> },
 ) {
     suspend fun runBook(
-        bookId: String, config: OcrConfig, engineConfigJson: String, autoExportFormats: List<ExportFormat> = emptyList(),
-        isCancelled: () -> Boolean, onProgress: (JobProgress) -> Unit,
+        request: BookRunRequest,
+        isCancelled: () -> Boolean,
+        onProgress: (JobProgress) -> Unit,
     ): JobProgress {
-        val initialMeta = bookRepository.loadMeta(bookId)
-            ?: return JobProgress(bookId = bookId, status = BookStatus.ERROR, messageAr = ERR_NOT_FOUND_AR).also(onProgress)
+        val initialMeta = bookRepository.loadMeta(request.bookId)
+            ?: return JobProgress(
+                bookId = request.bookId,
+                status = BookStatus.ERROR,
+                messageAr = ERR_NOT_FOUND_AR,
+            ).also(onProgress)
         val targetPages = resolveTargetPages(initialMeta)
-        if (targetPages.isEmpty()) return finishCompleted(initialMeta, 0, config, autoExportFormats, isCancelled, onProgress)
-        return runPageLoop(initialMeta, targetPages, config, engineConfigJson, autoExportFormats, isCancelled, onProgress)
+        if (targetPages.isEmpty()) {
+            return finishCompleted(initialMeta, 0, request, isCancelled, onProgress)
+        }
+        return runPageLoop(initialMeta, targetPages, request, isCancelled, onProgress)
     }
+
     private suspend fun runPageLoop(
-        initialMeta: BookMeta, targetPages: List<Int>, config: OcrConfig, engineConfigJson: String,
-        autoExportFormats: List<ExportFormat>, isCancelled: () -> Boolean, onProgress: (JobProgress) -> Unit,
+        initialMeta: BookMeta,
+        targetPages: List<Int>,
+        request: BookRunRequest,
+        isCancelled: () -> Boolean,
+        onProgress: (JobProgress) -> Unit,
     ): JobProgress {
         val targetSet = targetPages.toSet()
         val completedSet = bookRepository.loadCompletedPageNumbers(initialMeta.bookId).toMutableSet()
-        val allowPrefetch = config.enableRenderPipelining && config.memoryPolicy != MemoryPolicy.ALWAYS_EVICT
+        val allowPrefetch = request.config.enableRenderPipelining &&
+            request.config.memoryPolicy != MemoryPolicy.ALWAYS_EVICT
         val prefetcher = PageRenderPrefetcher(pageRenderer, allowPrefetch, clockMillis)
         var cursorPage = targetPages.firstOrNull() ?: 1
         var currentMeta = saveUpdatedMeta(initialMeta, completedSet.count { it in targetSet }, BookStatus.RUNNING)
         onProgress(buildProgress(currentMeta, targetPages.size, BookStatus.RUNNING, MSG_RUNNING_AR))
         try {
             while (completedSet.count { it in targetSet } < targetSet.size) {
-                if (isCancelled()) return markTerminal(currentMeta, targetPages.size, BookStatus.PAUSED, MSG_PAUSED_AR, onProgress)
-                val nextPage = pickNextPage(targetPages, targetSet, completedSet, cursorPage, priorityPageProvider()) ?: break
+                val doneCount = completedSet.count { it in targetSet }
+                if (isCancelled()) {
+                    return markTerminal(
+                        TerminalReport(currentMeta, doneCount, targetPages.size, BookStatus.PAUSED, MSG_PAUSED_AR),
+                        onProgress,
+                    )
+                }
+                val nextPage = pickNextPage(targetPages, targetSet, completedSet, cursorPage) ?: break
                 cursorPage = nextPage + 1
-                val upcoming = pickNextPage(targetPages, targetSet, completedSet + nextPage, cursorPage, priorityPageProvider())
-                val failureReason = executePageStep(currentMeta, nextPage, upcoming, prefetcher, engineConfigJson, config.memoryPolicy, isCancelled)
-                if (failureReason != null) return handleStepFailure(failureReason, currentMeta, targetPages.size, onProgress)
+                val upcoming = pickNextPage(targetPages, targetSet, completedSet + nextPage, cursorPage)
+                val step = PageStepParams(currentMeta, nextPage, upcoming, prefetcher, request)
+                val failureReason = executePageStep(step, isCancelled)
+                if (failureReason != null) {
+                    return handleStepFailure(failureReason, currentMeta, doneCount, targetPages.size, onProgress)
+                }
                 completedSet.add(nextPage)
                 currentMeta = saveUpdatedMeta(currentMeta, completedSet.count { it in targetSet }, BookStatus.RUNNING)
                 onProgress(buildProgress(currentMeta, targetPages.size, BookStatus.RUNNING, MSG_RUNNING_AR))
             }
+        } catch (cancelled: CancellationException) {
+            val doneCount = completedSet.count { it in targetSet }
+            withContext(NonCancellable) {
+                markTerminal(
+                    TerminalReport(currentMeta, doneCount, targetPages.size, BookStatus.PAUSED, MSG_PAUSED_AR),
+                    onProgress,
+                )
+            }
+            throw cancelled
         } finally {
-            prefetcher.closeAndCleanup()
+            withContext(NonCancellable) {
+                prefetcher.closeAndCleanup()
+            }
         }
-        return finishCompleted(currentMeta, targetPages.size, config, autoExportFormats, isCancelled, onProgress)
+        return finishCompleted(currentMeta, targetPages.size, request, isCancelled, onProgress)
     }
-    private fun handleStepFailure(reason: String, meta: BookMeta, total: Int, onProgress: (JobProgress) -> Unit): JobProgress =
-        if (reason == OUTCOME_CANCELLED) markTerminal(meta, total, BookStatus.PAUSED, MSG_PAUSED_AR, onProgress)
-        else markTerminal(meta, total, BookStatus.ERROR, reason, onProgress)
-    private fun pickNextPage(targetPages: List<Int>, targetSet: Set<Int>, completedSet: Set<Int>, cursorPage: Int, requestedPage: Int?): Int? {
-        if (requestedPage != null && requestedPage in targetSet && requestedPage !in completedSet) return requestedPage
-        return targetPages.firstOrNull { it >= cursorPage && it !in completedSet } ?: targetPages.firstOrNull { it !in completedSet }
+
+    private fun handleStepFailure(
+        reason: String,
+        meta: BookMeta,
+        completedCount: Int,
+        total: Int,
+        onProgress: (JobProgress) -> Unit,
+    ): JobProgress {
+        val status = if (reason == OUTCOME_CANCELLED) BookStatus.PAUSED else BookStatus.ERROR
+        val message = if (reason == OUTCOME_CANCELLED) MSG_PAUSED_AR else reason
+        return markTerminal(TerminalReport(meta, completedCount, total, status, message), onProgress)
     }
+
+    private fun pickNextPage(
+        targetPages: List<Int>,
+        targetSet: Set<Int>,
+        completedSet: Set<Int>,
+        cursorPage: Int,
+    ): Int? {
+        val requestedPage = priorityPageProvider()
+        if (requestedPage != null && requestedPage in targetSet && requestedPage !in completedSet) {
+            return requestedPage
+        }
+        return targetPages.firstOrNull { it >= cursorPage && it !in completedSet }
+            ?: targetPages.firstOrNull { it !in completedSet }
+    }
+
     private suspend fun executePageStep(
-        bookMeta: BookMeta, pageNumber: Int, upcomingPage: Int?, prefetcher: PageRenderPrefetcher,
-        engineConfigJson: String, memoryPolicy: MemoryPolicy, isCancelled: () -> Boolean,
+        step: PageStepParams,
+        isCancelled: () -> Boolean,
     ): String? {
         var stagedImage: File? = null
         return try {
-            val fetched = prefetcher.takeOrRender(bookMeta, pageNumber)
+            val fetched = step.prefetcher.takeOrRender(step.bookMeta, step.pageNumber)
             stagedImage = fetched.file
-            prefetcher.prefetchIfIdle(bookMeta, upcomingPage)
+            step.prefetcher.prefetchIfIdle(step.bookMeta, step.upcomingPage)
             val analyzeStartMs = clockMillis()
-            val rawEnvelope = pageAnalyzer.analyzePage(stagedImage.absolutePath, pageNumber, engineConfigJson)
+            val rawEnvelope = pageAnalyzer.analyzePage(
+                stagedImage.absolutePath,
+                step.pageNumber,
+                step.request.engineConfigJson,
+            )
             val analyzeMs = (clockMillis() - analyzeStartMs).coerceAtLeast(0L)
             parseEnvelopeError(rawEnvelope)?.let { return it }
-            bookRepository.savePageJson(bookMeta.bookId, pageNumber, rawEnvelope)
-            runCatching { onPageTiming(pageNumber, fetched.renderMs, analyzeMs, fetched.renderMs + analyzeMs) }
+            bookRepository.savePageJson(step.bookMeta.bookId, step.pageNumber, rawEnvelope)
+            runCatching { onPageTiming(step.pageNumber, fetched.renderMs, analyzeMs, fetched.renderMs + analyzeMs) }
             null
         } catch (exc: CancellationException) {
             if (isCancelled()) OUTCOME_CANCELLED else throw exc
@@ -82,36 +172,62 @@ class BookJobRunner(
             exc.message?.takeIf { it.isNotBlank() } ?: ERR_PAGE_AR
         } finally {
             stagedImage?.let { file -> runCatching { if (file.exists()) file.delete() } }
-            runCatching { onAfterPage(memoryPolicy) }
+            runCatching { onAfterPage(step.request.config.memoryPolicy) }
         }
     }
+
     private suspend fun finishCompleted(
-        bookMeta: BookMeta, totalPages: Int, config: OcrConfig, autoExportFormats: List<ExportFormat>,
-        isCancelled: () -> Boolean, onProgress: (JobProgress) -> Unit,
+        bookMeta: BookMeta,
+        totalPages: Int,
+        request: BookRunRequest,
+        isCancelled: () -> Boolean,
+        onProgress: (JobProgress) -> Unit,
     ): JobProgress {
         val finalMeta = saveUpdatedMeta(bookMeta, totalPages, BookStatus.COMPLETED)
-        if (autoExportFormats.isNotEmpty() && bookExporter != null && !isCancelled()) {
+        if (request.autoExportFormats.isNotEmpty() && bookExporter != null && !isCancelled()) {
             onProgress(buildProgress(finalMeta, totalPages, BookStatus.RUNNING, MSG_EXPORTING_AR))
-            bookExporter.exportBook(finalMeta, autoExportFormats, config).exceptionOrNull()?.let { exportErr ->
-                return buildProgress(finalMeta, totalPages, BookStatus.ERROR, exportErr.message?.takeIf { it.isNotBlank() } ?: ERR_EXPORT_AR).also(onProgress)
+            bookExporter.exportBook(finalMeta, request.autoExportFormats, request.config).exceptionOrNull()?.let { err ->
+                val message = err.message?.takeIf { it.isNotBlank() } ?: ERR_EXPORT_AR
+                return buildProgress(finalMeta, totalPages, BookStatus.ERROR, message).also(onProgress)
             }
         }
         return buildProgress(finalMeta, totalPages, BookStatus.COMPLETED, MSG_DONE_AR).also(onProgress)
     }
-    private fun markTerminal(meta: BookMeta, total: Int, status: BookStatus, msgAr: String, onProgress: (JobProgress) -> Unit): JobProgress =
-        buildProgress(saveUpdatedMeta(meta, meta.completedPages, status), total, status, msgAr).also(onProgress)
+
+    private fun markTerminal(report: TerminalReport, onProgress: (JobProgress) -> Unit): JobProgress {
+        val updated = saveUpdatedMeta(report.meta, report.completedCount, report.status)
+        return buildProgress(updated, report.total, report.status, report.msgAr).also(onProgress)
+    }
+
     private fun saveUpdatedMeta(meta: BookMeta, completedCount: Int, status: BookStatus): BookMeta {
         val fresh = bookRepository.loadMeta(meta.bookId) ?: meta
-        return fresh.copy(completedPages = completedCount, status = status, updatedAtEpochMs = clockMillis()).also(bookRepository::saveMeta)
+        val updated = fresh.copy(
+            completedPages = completedCount,
+            status = status,
+            updatedAtEpochMs = clockMillis(),
+        )
+        bookRepository.saveMeta(updated)
+        return updated
     }
+
     private fun resolveTargetPages(meta: BookMeta): List<Int> =
-        if (meta.requestedPages.isNotEmpty()) meta.requestedPages.filter { it >= 1 }.distinct().sorted()
-        else if (meta.totalPages > 0) (1..meta.totalPages).toList() else emptyList()
+        if (meta.requestedPages.isNotEmpty()) {
+            meta.requestedPages.filter { it >= 1 }.distinct().sorted()
+        } else if (meta.totalPages > 0) {
+            (1..meta.totalPages).toList()
+        } else {
+            emptyList()
+        }
+
     private fun buildProgress(meta: BookMeta, total: Int, status: BookStatus, msgAr: String): JobProgress =
         JobProgress(meta.bookId, meta.title, meta.completedPages, total, status, msgAr)
+
     private fun parseEnvelopeError(rawEnvelope: String): String? {
-        val obj = runCatching { JSON_CODEC.parseToJsonElement(rawEnvelope).jsonObject }.getOrNull() ?: return ERR_BAD_JSON_AR
-        if (obj["ok"]?.jsonPrimitive?.booleanOrNull == true) return null
+        val obj = runCatching { JSON_CODEC.parseToJsonElement(rawEnvelope).jsonObject }.getOrNull()
+            ?: return ERR_BAD_JSON_AR
+        if (obj["ok"]?.jsonPrimitive?.booleanOrNull == true) {
+            return null
+        }
         return when (obj["errorCode"]?.jsonPrimitive?.contentOrNull) {
             "MODEL_MISSING" -> ERR_MODEL_MISSING_AR
             "OOM" -> ERR_OOM_AR
@@ -119,6 +235,7 @@ class BookJobRunner(
             else -> obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: ERR_PAGE_AR
         }
     }
+
     companion object {
         private const val OUTCOME_CANCELLED = "__CANCELLED__"
         private const val MSG_RUNNING_AR = "جارٍ التحويل..."

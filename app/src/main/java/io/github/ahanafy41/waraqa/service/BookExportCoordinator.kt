@@ -20,6 +20,7 @@ interface OcrServiceDependencies {
     val audioCuePlayer: AudioCuePlayer
     val modelsDir: File
     val arabicFontPath: String
+    fun releaseResourcesOnTaskRemoved() {}
 }
 
 interface BookExporter {
@@ -48,9 +49,15 @@ class BookExportCoordinator(
         val formatsJson = buildJsonArray { formats.forEach { fmt -> add(fmt.wireKey) } }.toString()
         val configJson = SettingsStore.toEngineConfigJson(config, modelsDir, arabicFontPath)
         try {
-            val rawEnvelope = pythonClient.exportBook(
-                bookDir.absolutePath, outDir.absolutePath, bookMeta.title, formatsJson, configJson, buildRenderCallback(bookMeta, formats),
+            val exportRequest = BookExportRequest(
+                bookDir = bookDir.absolutePath,
+                outDir = outDir.absolutePath,
+                title = bookMeta.title,
+                formatsJson = formatsJson,
+                configJson = configJson,
+                renderCallback = buildRenderCallback(bookMeta, formats),
             )
+            val rawEnvelope = pythonClient.exportBook(exportRequest)
             parseExportEnvelope(rawEnvelope)
         } finally {
             if (ExportFormat.SEARCHABLE_PDF in formats) pdfRenderBridge.closeCachedRenderer()

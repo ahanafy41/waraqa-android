@@ -47,10 +47,15 @@ class PageRenderPrefetcher(
     }
 
     suspend fun closeAndCleanup() {
-        val current = pending
-        pending = null
-        if (current != null) discardPending(current)
-        scope.cancel()
+        try {
+            val current = pending
+            pending = null
+            if (current != null) {
+                discardPending(current)
+            }
+        } finally {
+            scope.cancel()
+        }
     }
 
     private fun renderDirectly(bookMeta: BookMeta, pageNumber: Int): PrefetchedPage {

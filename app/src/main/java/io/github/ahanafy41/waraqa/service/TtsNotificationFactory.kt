@@ -39,6 +39,7 @@ class TtsNotificationFactory(private val context: Context) {
             .setContentTitle(title)
             .setContentText(subtitle)
             .setContentIntent(createContentIntent())
+            .setDeleteIntent(createStopPendingIntent())
             .setOngoing(state.isPlaying)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(buildAction(android.R.drawable.ic_media_previous, "الفقرة السابقة", TtsPlaybackService.ACTION_PREV_PARAGRAPH, REQ_PREV))
@@ -68,6 +69,14 @@ class TtsNotificationFactory(private val context: Context) {
         return PendingIntent.getActivity(context, REQ_OPEN, intent, flags)
     }
 
+    private fun createStopPendingIntent(): PendingIntent {
+        val intent = Intent(context, TtsPlaybackService::class.java).apply {
+            action = TtsPlaybackService.ACTION_STOP
+        }
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return PendingIntent.getService(context, REQ_DELETE, intent, flags)
+    }
+
     companion object {
         const val CHANNEL_ID = "waraqa_tts_playback"
         const val NOTIFICATION_ID = 4201
@@ -78,5 +87,6 @@ class TtsNotificationFactory(private val context: Context) {
         private const val REQ_TOGGLE = 4212
         private const val REQ_NEXT = 4213
         private const val REQ_STOP = 4214
+        private const val REQ_DELETE = 4215
     }
 }
