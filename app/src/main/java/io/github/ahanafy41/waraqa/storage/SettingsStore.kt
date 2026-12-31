@@ -17,6 +17,12 @@ class SettingsStore(private val preferences: SharedPreferences) {
 
     fun load(): OcrConfig = decodeConfig(preferences.getString(PREF_CONFIG_JSON, null))
 
+    fun isOnboardingCompleted(): Boolean = preferences.getBoolean(PREF_ONBOARDING_COMPLETED, false)
+
+    fun markOnboardingCompleted() {
+        preferences.edit().putBoolean(PREF_ONBOARDING_COMPLETED, true).apply()
+    }
+
     fun save(config: OcrConfig) {
         synchronized(writeLock) {
             preferences.edit().putString(PREF_CONFIG_JSON, encodeConfig(sanitizeConfig(config))).apply()
@@ -57,6 +63,7 @@ class SettingsStore(private val preferences: SharedPreferences) {
     companion object {
         private const val PREFS_NAME = "waraqa_settings"
         private const val PREF_CONFIG_JSON = "ocr_config_json"
+        private const val PREF_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val MAX_CONFIGURABLE_THREADS = 8
         private val VALID_RECOGNIZERS = setOf("v1.onnx", "v1-int8.onnx")
 
