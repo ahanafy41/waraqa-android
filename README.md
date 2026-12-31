@@ -18,6 +18,7 @@
 
 ## الوثائق والمواصفات المعمارية
 
+*   **دليل الاستخدام السريع للمكفوفين:** [docs/USER_GUIDE_AR.md](docs/USER_GUIDE_AR.md)
 *   **وثيقة التصميم المعماري (مراجعة السمكة الذهبية EGM):** [docs/designs/waraqa-android.md](docs/designs/waraqa-android.md)
 *   **مواصفة الواجهات وتجربة قارئ الشاشة (TalkBack & Jieshuo):** [docs/specs/ui-accessibility-spec.md](docs/specs/ui-accessibility-spec.md)
 *   **خطة التنفيذ التفصيلية (مهام وملفات):** [docs/superpowers/plans/2026-12-26-waraqa-android-plan.md](docs/superpowers/plans/2026-12-26-waraqa-android-plan.md)
@@ -51,8 +52,8 @@ waraqa-android/
 
 ---
 
-## الرخصة والإسناد
+## الرخصة وحقوق التطوير والإسناد
 
-*   كود التطبيق: **Apache-2.0**.
+*   **تطوير تطبيق أندرويد:** أحمد حنفي ([ahanafy41/waraqa-android](https://github.com/ahanafy41/waraqa-android)) — رخصة **Apache-2.0**.
 *   المحرك والنماذج: مبني فوق [ieasybooks/waraqa](https://github.com/ieasybooks/waraqa) (Apache-2.0) ونماذج [ieasybooks-org/waraqa](https://huggingface.co/ieasybooks-org/waraqa).
 *   الخط العربي المدمج: Noto Naskh Arabic (SIL Open Font License 1.1).

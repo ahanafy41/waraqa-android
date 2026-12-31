@@ -1,8 +1,8 @@
 package io.github.ahanafy41.waraqa.ui.settings
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,84 +20,128 @@ import io.github.ahanafy41.waraqa.BuildConfig
 import io.github.ahanafy41.waraqa.domain.OcrConfig
 import io.github.ahanafy41.waraqa.ui.components.AccessibleButton
 import io.github.ahanafy41.waraqa.ui.components.AccessibleCheckboxRow
+import io.github.ahanafy41.waraqa.ui.components.AccessibleTonalButton
 import io.github.ahanafy41.waraqa.ui.components.SectionHeading
 import io.github.ahanafy41.waraqa.update.UpdateCheckResult
-import java.security.MessageDigest
-import java.util.Locale
 
-private const val LICENSE_TEXT_AR = "رخصة Apache-2.0 مفتوحة المصدر — مبني فوق محرك Waraqa"
-private const val FINGERPRINT_UNAVAILABLE_AR = "غير متاحة"
+private const val DEVELOPER_CREDIT_AR = "تطوير: أحمد حنفي — رخصة Apache-2.0 مفتوحة المصدر (مبني فوق محرك Waraqa)"
+private const val REPO_URL = "https://github.com/ahanafy41/waraqa-android"
+
+data class AppUpdateSectionState(
+    val config: OcrConfig,
+    val updateStatus: UpdateCheckResult?,
+    val isCheckingUpdate: Boolean,
+    val isDownloadingUpdate: Boolean,
+)
+
+data class AppUpdateSectionActions(
+    val onUpdateConfig: ((OcrConfig) -> OcrConfig) -> Unit,
+    val onCheckUpdates: () -> Unit,
+    val onDownloadAndInstall: (UpdateCheckResult.Available) -> Unit,
+    val onShareDiagnostics: () -> Unit,
+    val onClearDiagnostics: () -> Unit,
+)
 
 @Composable
 fun AppUpdateSection(
-    config: OcrConfig, updateStatus: UpdateCheckResult?, isCheckingUpdate: Boolean, isDownloadingUpdate: Boolean,
-    onUpdateConfig: ((OcrConfig) -> OcrConfig) -> Unit, onCheckUpdates: () -> Unit,
-    onDownloadAndInstall: (UpdateCheckResult.Available) -> Unit, onShareDiagnostics: () -> Unit,
-    onClearDiagnostics: () -> Unit, modifier: Modifier = Modifier,
+    state: AppUpdateSectionState,
+    actions: AppUpdateSectionActions,
+    modifier: Modifier = Modifier,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.fillMaxWidth()) {
         SectionHeading(text = "التحديثات وحول التطبيق")
-        AccessibleCheckboxRow("فحص التحديثات تلقائياً كل أسبوع (على الواي فاي)", config.autoUpdateCheckEnabled, onCheckedChange = { enabled ->
-            onUpdateConfig { it.copy(autoUpdateCheckEnabled = enabled) }
-        })
-        AccessibleButton(
-            label = if (isCheckingUpdate) "جارٍ التحقق من التحديثات..." else "التحقق من التحديثات الآن",
-            onClick = onCheckUpdates, enabled = !isCheckingUpdate && !isDownloadingUpdate, modifier = Modifier.fillMaxWidth(),
+        AccessibleCheckboxRow(
+            label = "فحص التحديثات تلقائياً كل أسبوع (على الواي فاي)",
+            checked = state.config.autoUpdateCheckEnabled,
+            onCheckedChange = { enabled ->
+                actions.onUpdateConfig { it.copy(autoUpdateCheckEnabled = enabled) }
+            },
         )
-        UpdateStatusBlock(updateStatus, isDownloadingUpdate, onDownloadAndInstall)
-        AppInfoAndDiagnosticsBlock(onShareDiagnostics, onClearDiagnostics)
+        AccessibleButton(
+            label = if (state.isCheckingUpdate) "جارٍ التحقق من التحديثات..." else "التحقق من التحديثات الآن",
+            onClick = actions.onCheckUpdates,
+            enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        UpdateStatusBlock(state.updateStatus, state.isDownloadingUpdate, actions.onDownloadAndInstall)
+        AppInfoAndDiagnosticsBlock(actions.onShareDiagnostics, actions.onClearDiagnostics)
     }
 }
 
 @Composable
-private fun AppInfoAndDiagnosticsBlock(onShareDiagnostics: () -> Unit, onClearDiagnostics: () -> Unit) {
+private fun AppInfoAndDiagnosticsBlock(
+    onShareDiagnostics: () -> Unit,
+    onClearDiagnostics: () -> Unit,
+) {
     val context = LocalContext.current
-    val certFingerprint = remember(context) { resolveSigningFingerprint(context) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
-    Text(text = "الإصدار الحالي: ${BuildConfig.VERSION_NAME} (رقم البناء ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyMedium)
-    Text(text = "بصمة مفتاح التوقيع الدائم (SHA-256): $certFingerprint", style = MaterialTheme.typography.bodyMedium)
-    AccessibleButton(label = "عرض تقرير الأداء وسجل التشغيل", onClick = { showDiagnosticsDialog = true }, modifier = Modifier.fillMaxWidth())
-    AccessibleButton(label = "مشاركة سجل التشخيص (بدون نصوص الكتب)", onClick = onShareDiagnostics, modifier = Modifier.fillMaxWidth())
-    AccessibleButton(label = "مسح سجل التشخيص", onClick = onClearDiagnostics, modifier = Modifier.fillMaxWidth())
-    Text(text = LICENSE_TEXT_AR, style = MaterialTheme.typography.bodyMedium)
-    if (showDiagnosticsDialog) DiagnosticsViewerDialog(onDismiss = { showDiagnosticsDialog = false })
+    Text(
+        text = "الإصدار الحالي: ${BuildConfig.VERSION_NAME} (رقم البناء ${BuildConfig.VERSION_CODE})",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(text = DEVELOPER_CREDIT_AR, style = MaterialTheme.typography.bodyMedium)
+    AccessibleTonalButton(
+        label = "فتح مستودع التطبيق على GitHub",
+        onClick = { openExternalUrl(context, REPO_URL) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    AccessibleButton(
+        label = "عرض تقرير الأداء وسجل التشغيل",
+        onClick = { showDiagnosticsDialog = true },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    AccessibleButton(
+        label = "مشاركة سجل التشخيص (بدون نصوص الكتب)",
+        onClick = onShareDiagnostics,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    AccessibleButton(
+        label = "مسح سجل التشخيص",
+        onClick = onClearDiagnostics,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (showDiagnosticsDialog) {
+        DiagnosticsViewerDialog(onDismiss = { showDiagnosticsDialog = false })
+    }
 }
 
 @Composable
 private fun UpdateStatusBlock(
-    updateStatus: UpdateCheckResult?, isDownloadingUpdate: Boolean, onDownloadAndInstall: (UpdateCheckResult.Available) -> Unit,
+    updateStatus: UpdateCheckResult?,
+    isDownloadingUpdate: Boolean,
+    onDownloadAndInstall: (UpdateCheckResult.Available) -> Unit,
 ) {
     when (updateStatus) {
         null -> Unit
         UpdateCheckResult.UpToDate ->
             Text(text = "أنت تستخدم أحدث إصدار من التطبيق.", style = MaterialTheme.typography.bodyMedium)
         is UpdateCheckResult.Error ->
-            Text(text = updateStatus.messageAr, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = updateStatus.messageAr,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         is UpdateCheckResult.Available -> {
-            Text(text = "يتوفر إصدار جديد: ${updateStatus.versionName}", style = MaterialTheme.typography.titleMedium)
-            if (updateStatus.releaseNotes.isNotBlank()) Text(text = updateStatus.releaseNotes, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = "يتوفر إصدار جديد: ${updateStatus.versionName}",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (updateStatus.releaseNotes.isNotBlank()) {
+                Text(text = updateStatus.releaseNotes, style = MaterialTheme.typography.bodyMedium)
+            }
             AccessibleButton(
                 label = if (isDownloadingUpdate) "جارٍ تحميل والتحقق من التحديث..." else "تحميل وتثبيت التحديث",
-                onClick = { onDownloadAndInstall(updateStatus) }, enabled = !isDownloadingUpdate, modifier = Modifier.fillMaxWidth(),
+                onClick = { onDownloadAndInstall(updateStatus) },
+                enabled = !isDownloadingUpdate,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
 }
 
-private fun resolveSigningFingerprint(context: Context): String = runCatching {
-    val certBytes = readFirstSignerBytes(context) ?: return@runCatching FINGERPRINT_UNAVAILABLE_AR
-    val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-    digest.joinToString(":") { byte -> String.format(Locale.US, "%02X", byte) }
-}.getOrDefault(FINGERPRINT_UNAVAILABLE_AR)
-
-private fun readFirstSignerBytes(context: Context): ByteArray? {
-    val pm = context.packageManager
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        return info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+internal fun openExternalUrl(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    @Suppress("DEPRECATION")
-    val legacyInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-    @Suppress("DEPRECATION")
-    return legacyInfo.signatures?.firstOrNull()?.toByteArray()
+    runCatching { context.startActivity(intent) }
 }
