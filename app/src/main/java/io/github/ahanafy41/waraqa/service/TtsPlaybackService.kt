@@ -6,10 +6,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.ahanafy41.waraqa.domain.TtsPlaybackState
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,22 +20,24 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class TtsPlaybackService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val isShuttingDown = AtomicBoolean(false)
     private lateinit var notificationFactory: TtsNotificationFactory
+    private lateinit var wakeLockLease: WakeLockLease
     private lateinit var runtime: TtsPlaybackRuntime
-    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         notificationFactory = TtsNotificationFactory(this).also { it.ensureChannel() }
+        wakeLockLease = WakeLockLease(this, WAKE_LOCK_TAG)
         runtime = TtsPlaybackRuntime(
             context = this,
             depsProvider = { application as? OcrServiceDependencies },
             scope = serviceScope,
             onStateChanged = { next -> handleStateUpdated(next) },
-            onAcquireWakeLock = { acquireWakeLock() },
-            onReleaseWakeLock = { releaseWakeLock() },
+            onAcquireWakeLock = { wakeLockLease.acquireOrRenewIf { !isShuttingDown.get() } },
+            onReleaseWakeLock = { wakeLockLease.release() },
             onStopService = { err -> stopAndShutdown(err) },
         )
     }
@@ -48,60 +50,75 @@ class TtsPlaybackService : Service() {
             ACTION_NEXT_PARAGRAPH -> runtime.skipBy(1)
             ACTION_UPDATE_CONFIG -> runtime.reloadLiveConfig()
             ACTION_STOP -> stopAndShutdown(null)
-            else -> if (!mutableState.value.isPlaying) stopAndShutdown(null)
+            else -> if (!mutableState.value.isPlaying) {
+                stopAndShutdown(null)
+            }
         }
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!mutableState.value.isPlaying) {
+            stopAndShutdown(null)
+        }
+    }
+
     override fun onDestroy() {
+        isShuttingDown.set(true)
         serviceScope.cancel()
         runtime.release()
-        releaseWakeLock()
+        wakeLockLease.release()
         super.onDestroy()
     }
 
     private fun handleStartIntent(intent: Intent) {
-        val bookId = intent.getStringExtra(EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() } ?: return stopAndShutdown(null)
+        val bookId = intent.getStringExtra(EXTRA_BOOK_ID)?.takeIf { it.isNotBlank() }
+            ?: return stopAndShutdown(null)
         val page = intent.getIntExtra(EXTRA_PAGE_NUMBER, 1).coerceAtLeast(1)
         val row = intent.getIntExtra(EXTRA_ROW_INDEX, 0).coerceAtLeast(0)
-        val initial = mutableState.value.copy(bookId = bookId, pageNumber = page, rowIndex = row, isPlaying = true, errorMessage = null)
+        isShuttingDown.set(false)
+        val initial = mutableState.value.copy(
+            bookId = bookId,
+            pageNumber = page,
+            rowIndex = row,
+            isPlaying = true,
+            errorMessage = null,
+        )
         startForegroundCompat(initial)
         runtime.startBookPage(bookId, page, row)
     }
 
     private fun handleStateUpdated(next: TtsPlaybackState) {
+        if (isShuttingDown.get()) {
+            return
+        }
         mutableState.value = next
         val notice = notificationFactory.buildPlaybackNotification(next, runtime.mediaSession.sessionToken)
         notificationFactory.notifySafely(notice)
     }
 
     private fun stopAndShutdown(errorMessage: String?) {
-        runtime.pause()
-        mutableState.value = if (errorMessage == null) TtsPlaybackState()
-        else mutableState.value.copy(isPlaying = false, errorMessage = errorMessage)
+        isShuttingDown.set(true)
+        runtime.stopSession()
+        wakeLockLease.release()
+        mutableState.value = if (errorMessage == null) {
+            TtsPlaybackState()
+        } else {
+            mutableState.value.copy(isPlaying = false, errorMessage = errorMessage)
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     private fun startForegroundCompat(state: TtsPlaybackState) {
         val notification = notificationFactory.buildPlaybackNotification(state, runtime.mediaSession.sessionToken)
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
         ServiceCompat.startForeground(this, TtsNotificationFactory.NOTIFICATION_ID, notification, fgsType)
-    }
-
-    @Synchronized
-    private fun acquireWakeLock() {
-        releaseWakeLock()
-        val lock = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG) ?: return
-        lock.setReferenceCounted(false)
-        lock.acquire(WAKE_LOCK_TIMEOUT_MS)
-        wakeLock = lock
-    }
-
-    @Synchronized
-    private fun releaseWakeLock() {
-        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
-        wakeLock = null
     }
 
     companion object {
@@ -115,7 +132,6 @@ class TtsPlaybackService : Service() {
         private const val EXTRA_PAGE_NUMBER = "page_number"
         private const val EXTRA_ROW_INDEX = "row_index"
         private const val WAKE_LOCK_TAG = "waraqa:tts_playback"
-        private const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
 
         private val mutableState = MutableStateFlow(TtsPlaybackState())
         val playbackState: StateFlow<TtsPlaybackState> = mutableState.asStateFlow()
@@ -131,8 +147,18 @@ class TtsPlaybackService : Service() {
         }
 
         fun togglePlayPause(context: Context) = sendAction(context, ACTION_TOGGLE_PLAY)
-        fun skipParagraph(context: Context, delta: Int) = sendAction(context, if (delta < 0) ACTION_PREV_PARAGRAPH else ACTION_NEXT_PARAGRAPH)
-        fun updateLiveConfig(context: Context) { if (mutableState.value.bookId != null) sendAction(context, ACTION_UPDATE_CONFIG) }
+
+        fun skipParagraph(context: Context, delta: Int) {
+            val action = if (delta < 0) ACTION_PREV_PARAGRAPH else ACTION_NEXT_PARAGRAPH
+            sendAction(context, action)
+        }
+
+        fun updateLiveConfig(context: Context) {
+            if (mutableState.value.bookId != null) {
+                sendAction(context, ACTION_UPDATE_CONFIG)
+            }
+        }
+
         fun stopPlayback(context: Context) = sendAction(context, ACTION_STOP)
 
         private fun sendAction(context: Context, actionName: String) {

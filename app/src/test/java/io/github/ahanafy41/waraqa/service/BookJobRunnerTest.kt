@@ -2,11 +2,21 @@ package io.github.ahanafy41.waraqa.service
 
 import io.github.ahanafy41.waraqa.bridge.MemoryGuard
 import io.github.ahanafy41.waraqa.bridge.MemorySnapshot
-import io.github.ahanafy41.waraqa.domain.*
+import io.github.ahanafy41.waraqa.domain.BookMeta
+import io.github.ahanafy41.waraqa.domain.BookSourceType
+import io.github.ahanafy41.waraqa.domain.BookStatus
+import io.github.ahanafy41.waraqa.domain.ExportFileResult
+import io.github.ahanafy41.waraqa.domain.ExportFormat
+import io.github.ahanafy41.waraqa.domain.MemoryPolicy
+import io.github.ahanafy41.waraqa.domain.OcrConfig
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -21,7 +31,8 @@ class BookJobRunnerTest {
         val renderer = TrackingPageRenderer(sandboxFolder.root)
         val analyzed = mutableListOf<Int>()
         val runner = BookJobRunner(repo, renderer, okAnalyzer(analyzed))
-        val result = runner.runBook(BOOK_ID, OcrConfig(), ENGINE_JSON, isCancelled = { false }, onProgress = {})
+        val request = BookRunRequest(BOOK_ID, OcrConfig(), ENGINE_JSON)
+        val result = runner.runBook(request, isCancelled = { false }, onProgress = {})
         assertEquals(BookStatus.COMPLETED, result.status)
         assertEquals(listOf(3, 4), analyzed)
         assertEquals(setOf(1, 2, 3, 4), repo.loadCompletedPageNumbers(BOOK_ID))
@@ -34,11 +45,14 @@ class BookJobRunnerTest {
         val renderer = TrackingPageRenderer(sandboxFolder.root)
         val cancelled = AtomicBoolean(false)
         val analyzer = PageAnalyzer { _, pageNumber, _ ->
-            if (pageNumber == 2) cancelled.set(true)
+            if (pageNumber == 2) {
+                cancelled.set(true)
+            }
             """{"ok":true,"pageNumber":$pageNumber}"""
         }
         val runner = BookJobRunner(repo, renderer, analyzer)
-        val result = runner.runBook(BOOK_ID, OcrConfig(), ENGINE_JSON, isCancelled = { cancelled.get() }, onProgress = {})
+        val request = BookRunRequest(BOOK_ID, OcrConfig(), ENGINE_JSON)
+        val result = runner.runBook(request, isCancelled = { cancelled.get() }, onProgress = {})
         assertEquals(BookStatus.PAUSED, result.status)
         assertEquals(setOf(1, 2), repo.loadCompletedPageNumbers(BOOK_ID))
         assertEquals(2, repo.loadMeta(BOOK_ID)?.completedPages)
@@ -47,12 +61,35 @@ class BookJobRunnerTest {
     }
 
     @Test
+    fun coroutineCancellationPersistsPausedStatusAndRethrows() = runTest {
+        val repo = InMemoryBookRepository(sampleMeta(totalPages = 4))
+        val renderer = TrackingPageRenderer(sandboxFolder.root)
+        val analyzer = PageAnalyzer { _, pageNumber, _ ->
+            if (pageNumber == 2) {
+                throw CancellationException("task removed")
+            }
+            """{"ok":true,"pageNumber":$pageNumber}"""
+        }
+        val runner = BookJobRunner(repo, renderer, analyzer)
+        val request = BookRunRequest(BOOK_ID, OcrConfig(), ENGINE_JSON)
+        try {
+            runner.runBook(request, isCancelled = { false }, onProgress = {})
+            fail("Expected CancellationException to be rethrown")
+        } catch (_: CancellationException) {
+            assertEquals(BookStatus.PAUSED, repo.loadMeta(BOOK_ID)?.status)
+            assertEquals(1, repo.loadMeta(BOOK_ID)?.completedPages)
+            assertTrue(renderer.createdFiles.none { it.exists() })
+        }
+    }
+
+    @Test
     fun errorEnvelopeMarksErrorAndDeletesStagedFile() = runTest {
         val repo = InMemoryBookRepository(sampleMeta(totalPages = 2))
         val renderer = TrackingPageRenderer(sandboxFolder.root)
         val failingAnalyzer = PageAnalyzer { _, _, _ -> """{"ok":false,"errorCode":"CORRUPT_IMAGE","message":"bad"}""" }
         val runner = BookJobRunner(repo, renderer, failingAnalyzer)
-        val result = runner.runBook(BOOK_ID, OcrConfig(), ENGINE_JSON, isCancelled = { false }, onProgress = {})
+        val request = BookRunRequest(BOOK_ID, OcrConfig(), ENGINE_JSON)
+        val result = runner.runBook(request, isCancelled = { false }, onProgress = {})
         assertEquals(BookStatus.ERROR, result.status)
         assertEquals(BookStatus.ERROR, repo.loadMeta(BOOK_ID)?.status)
         assertTrue(result.messageAr.isNotBlank())
@@ -65,14 +102,19 @@ class BookJobRunnerTest {
         val renderer = TrackingPageRenderer(sandboxFolder.root)
         var exportedFormats: List<ExportFormat> = emptyList()
         val exporter = object : BookExporter {
-            override suspend fun exportBook(bookMeta: BookMeta, formats: List<ExportFormat>, config: OcrConfig): Result<List<ExportFileResult>> {
+            override suspend fun exportBook(
+                bookMeta: BookMeta,
+                formats: List<ExportFormat>,
+                config: OcrConfig,
+            ): Result<List<ExportFileResult>> {
                 exportedFormats = formats
                 return Result.success(listOf(ExportFileResult("txt", "/tmp/book.txt", 12L)))
             }
         }
         val runner = BookJobRunner(repo, renderer, okAnalyzer(mutableListOf()), bookExporter = exporter)
         val formats = listOf(ExportFormat.DOCX, ExportFormat.TXT)
-        val result = runner.runBook(BOOK_ID, OcrConfig(), ENGINE_JSON, autoExportFormats = formats, isCancelled = { false }, onProgress = {})
+        val request = BookRunRequest(BOOK_ID, OcrConfig(), ENGINE_JSON, autoExportFormats = formats)
+        val result = runner.runBook(request, isCancelled = { false }, onProgress = {})
         assertEquals(BookStatus.COMPLETED, result.status)
         assertEquals(formats, exportedFormats)
     }
@@ -81,16 +123,27 @@ class BookJobRunnerTest {
     fun lowRamMemoryGuardEvictsLayoutAfterEachPage() = runTest {
         val repo = InMemoryBookRepository(sampleMeta(totalPages = 2))
         val renderer = TrackingPageRenderer(sandboxFolder.root)
-        val lowRamGuard = MemoryGuard(
-            snapshotProvider = { MemorySnapshot(3_000_000_000L, 150_000_000L, isLowMemory = false, isLowRamDevice = true, safeBudgetBytes = 536_870_912L) },
-            rssBytesProvider = { 0L },
+        val snapshot = MemorySnapshot(
+            3_000_000_000L,
+            150_000_000L,
+            isLowMemory = false,
+            isLowRamDevice = true,
+            safeBudgetBytes = 536_870_912L,
         )
+        val lowRamGuard = MemoryGuard(snapshotProvider = { snapshot }, rssBytesProvider = { 0L })
         var evictionCount = 0
         val runner = BookJobRunner(
-            repo, renderer, okAnalyzer(mutableListOf()),
-            onAfterPage = { policy -> if (lowRamGuard.shouldEvictLayoutAfterPage(policy)) evictionCount++ },
+            repo,
+            renderer,
+            okAnalyzer(mutableListOf()),
+            onAfterPage = { policy ->
+                if (lowRamGuard.shouldEvictLayoutAfterPage(policy)) {
+                    evictionCount++
+                }
+            },
         )
-        val result = runner.runBook(BOOK_ID, OcrConfig(memoryPolicy = MemoryPolicy.AUTO), ENGINE_JSON, isCancelled = { false }, onProgress = {})
+        val request = BookRunRequest(BOOK_ID, OcrConfig(memoryPolicy = MemoryPolicy.AUTO), ENGINE_JSON)
+        val result = runner.runBook(request, isCancelled = { false }, onProgress = {})
         assertEquals(BookStatus.COMPLETED, result.status)
         assertEquals(2, evictionCount)
         assertFalse(lowRamGuard.shouldEvictLayoutAfterPage(MemoryPolicy.KEEP_RESIDENT))
@@ -111,7 +164,8 @@ class BookJobRunnerTest {
             """{"ok":true,"pageNumber":$pageNumber}"""
         }
         val runner = BookJobRunner(repo, renderer, analyzer, priorityPageProvider = { requestedPriority })
-        val result = runner.runBook(BOOK_ID, OcrConfig(), ENGINE_JSON, isCancelled = { false }, onProgress = {})
+        val request = BookRunRequest(BOOK_ID, OcrConfig(), ENGINE_JSON)
+        val result = runner.runBook(request, isCancelled = { false }, onProgress = {})
         assertEquals(BookStatus.COMPLETED, result.status)
         assertEquals(listOf(1, 4, 5, 6, 2, 3), analyzed)
         assertEquals(4, repo.loadMeta(BOOK_ID)?.lastReadPage)
@@ -119,8 +173,12 @@ class BookJobRunnerTest {
     }
 
     private fun sampleMeta(totalPages: Int): BookMeta = BookMeta(
-        bookId = BOOK_ID, title = "كتاب تجريبي", sourceType = BookSourceType.PDF,
-        totalPages = totalPages, createdAtEpochMs = 100L, updatedAtEpochMs = 100L,
+        bookId = BOOK_ID,
+        title = "كتاب تجريبي",
+        sourceType = BookSourceType.PDF,
+        totalPages = totalPages,
+        createdAtEpochMs = 100L,
+        updatedAtEpochMs = 100L,
     )
 
     private fun okAnalyzer(recorded: MutableList<Int>): PageAnalyzer = PageAnalyzer { _, pageNumber, _ ->
@@ -131,16 +189,27 @@ class BookJobRunnerTest {
     private class TrackingPageRenderer(private val rootDir: File) : PageImageRenderer {
         val createdFiles: MutableList<File> = mutableListOf()
         override fun renderPage(bookMeta: BookMeta, pageNumber: Int): File =
-            File(rootDir, "staged_${bookMeta.bookId}_$pageNumber.png").apply { writeText("img") }.also(createdFiles::add)
+            File(rootDir, "staged_${bookMeta.bookId}_$pageNumber.png")
+                .apply { writeText("img") }
+                .also(createdFiles::add)
     }
 
     private class InMemoryBookRepository(initial: BookMeta, preCompleted: Set<Int> = emptySet()) : BookRepository {
         private var storedMeta: BookMeta = initial
-        private val storedPages: MutableMap<Int, String> = preCompleted.associateWith { """{"ok":true,"pageNumber":$it}""" }.toMutableMap()
+        private val storedPages: MutableMap<Int, String> =
+            preCompleted.associateWith { """{"ok":true,"pageNumber":$it}""" }.toMutableMap()
+
         override fun loadMeta(bookId: String): BookMeta? = storedMeta.takeIf { it.bookId == bookId }
-        override fun saveMeta(meta: BookMeta) { storedMeta = meta }
+
+        override fun saveMeta(meta: BookMeta) {
+            storedMeta = meta
+        }
+
         override fun loadCompletedPageNumbers(bookId: String): Set<Int> = storedPages.keys.toSortedSet()
-        override fun savePageJson(bookId: String, pageNumber: Int, rawPageJson: String) { storedPages[pageNumber] = rawPageJson }
+
+        override fun savePageJson(bookId: String, pageNumber: Int, rawPageJson: String) {
+            storedPages[pageNumber] = rawPageJson
+        }
     }
 
     companion object {

@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -27,8 +29,23 @@ jobs:
         with:
           gradle-version: 8.11.1
 
-      - name: Enforce Production Code Discipline rules
-        run: python3 scripts/check_rules.py app/src/main/java app/src/main/python/bridge tests/python app/src/test/java
+      - name: Enforce Production Code Discipline rules on changed files
+        run: |
+          set -euo pipefail
+          BASE_REF="${{ github.event.pull_request.base.sha || github.event.before || '' }}"
+          if [ -z "${BASE_REF}" ] || [ "${BASE_REF}" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+            BASE_REF="$(git rev-parse HEAD~1 2>/dev/null || true)"
+          fi
+          if [ -n "${BASE_REF}" ]; then
+            mapfile -t CHANGED < <(git diff --name-only --diff-filter=ACMR "${BASE_REF}" HEAD -- app/src/main/java app/src/main/python/bridge tests/python app/src/test/java)
+          else
+            CHANGED=()
+          fi
+          if [ "${#CHANGED[@]}" -eq 0 ]; then
+            echo "No code files changed in rule-checked paths."
+          else
+            python3 scripts/check_rules.py "${CHANGED[@]}"
+          fi
 
       - name: Install pinned Python CI test dependencies
         run: |

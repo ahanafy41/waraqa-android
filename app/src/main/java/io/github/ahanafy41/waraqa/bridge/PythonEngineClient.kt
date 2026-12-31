@@ -6,19 +6,32 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 interface PageRenderCallback {
     fun renderPageToJpeg(pageNumber: Int): String
 }
+
+data class BookExportRequest(
+    val bookDir: String,
+    val outDir: String,
+    val title: String,
+    val formatsJson: String,
+    val configJson: String,
+    val renderCallback: PageRenderCallback?,
+)
 
 class PythonEngineClient(
     private val context: Context,
@@ -28,16 +41,24 @@ class PythonEngineClient(
         Thread(task, WORKER_THREAD_NAME).apply { isDaemon = true }
     }.asCoroutineDispatcher()
     private val ocrMutex: Mutex = Mutex()
+    private val activeOps: AtomicInteger = AtomicInteger(0)
     private val engineRouter: InferenceEngineRouter = InferenceEngineRouter(ortBridge, ortBridge.mnnBridge)
     private var initialized: Boolean = false
     private var activeLayoutPath: String? = null
 
+    fun isIdle(): Boolean = !ocrMutex.isLocked && activeOps.get() == 0
+
     suspend fun initialize(layoutModelPath: String? = null) {
-        ocrMutex.withLock {
-            withContext(ocrDispatcher) {
-                applyWorkerThreadPriority()
-                ensurePythonInitialized(layoutModelPath)
+        activeOps.incrementAndGet()
+        try {
+            ocrMutex.withLock {
+                withContext(ocrDispatcher) {
+                    applyWorkerThreadPriority()
+                    ensurePythonInitialized(layoutModelPath)
+                }
             }
+        } finally {
+            activeOps.decrementAndGet()
         }
     }
 
@@ -51,36 +72,65 @@ class PythonEngineClient(
             py.getModule(FACADE_MODULE).callAttr(FN_READ_SINGLE_IMAGE, imagePath, configJson).toString()
         }
 
-    suspend fun exportBook(
-        bookDir: String,
-        outDir: String,
-        title: String,
-        formatsJson: String,
-        configJson: String,
-        renderCallback: PageRenderCallback?,
-    ): String = runSerialized(configJson) { py ->
+    suspend fun exportBook(request: BookExportRequest): String = runSerialized(request.configJson) { py ->
+        val bookSpecJson = buildJsonObject {
+            put("bookDir", request.bookDir)
+            put("outDir", request.outDir)
+            put("title", request.title)
+        }.toString()
         py.getModule(FACADE_MODULE)
-            .callAttr(FN_EXPORT_BOOK, bookDir, outDir, title, formatsJson, configJson, renderCallback)
+            .callAttr(
+                FN_EXPORT_BOOK,
+                bookSpecJson,
+                request.formatsJson,
+                request.configJson,
+                request.renderCallback,
+            )
             .toString()
     }
 
     suspend fun clearModelCache() {
         ocrMutex.withLock {
-            withContext(ocrDispatcher) {
-                applyWorkerThreadPriority()
-                if (!initialized) return@withContext
-                Python.getInstance().getModule(FACADE_MODULE).callAttr(FN_CLEAR_CACHE)
+            withContext(NonCancellable + ocrDispatcher) {
+                clearCacheOnWorkerLocked()
             }
         }
     }
 
+    suspend fun clearModelCacheIfIdle() {
+        if (!isIdle()) {
+            return
+        }
+        ocrMutex.withLock {
+            withContext(NonCancellable + ocrDispatcher) {
+                if (activeOps.get() > 0) {
+                    return@withContext
+                }
+                clearCacheOnWorkerLocked()
+            }
+        }
+    }
+
+    private fun clearCacheOnWorkerLocked() {
+        applyWorkerThreadPriority()
+        if (initialized) {
+            runCatching { Python.getInstance().getModule(FACADE_MODULE).callAttr(FN_CLEAR_CACHE) }
+        }
+        runCatching { ortBridge.closeAll() }
+    }
+
     private suspend fun runSerialized(configJson: String, block: (Python) -> String): String {
         val layoutPath = resolveLayoutPath(configJson)
-        return ocrMutex.withLock {
-            withContext(ocrDispatcher) {
-                applyWorkerThreadPriority()
-                block(ensurePythonInitialized(layoutPath))
+        activeOps.incrementAndGet()
+        try {
+            return ocrMutex.withLock {
+                withContext(ocrDispatcher) {
+                    applyWorkerThreadPriority()
+                    block(ensurePythonInitialized(layoutPath))
+                }
             }
+        } finally {
+            activeOps.decrementAndGet()
         }
     }
 

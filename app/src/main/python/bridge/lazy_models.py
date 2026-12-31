@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 DEFAULT_NATIVE_THREADS = 2
+_PRIMITIVES = (type(None), bool, int, float, str, bytes, bytearray)
 _threads_configured = False
 
 
@@ -20,14 +23,41 @@ def configure_native_threads(max_threads: int = DEFAULT_NATIVE_THREADS) -> None:
     _threads_configured = True
 
 
-def _close_delegate(delegate: object | None) -> None:
-    if delegate is None:
+def _safe_getattr(target: Any, attr_name: str, default: Any = None) -> Any:
+    try:
+        return getattr(target, attr_name, default)
+    except Exception:
+        return default
+
+
+def close_recursively(obj: Any, _seen: set[int] | None = None) -> None:
+    """Safely close sessions and nested delegates without raising during teardown."""
+    if isinstance(obj, _PRIMITIVES):
         return
-    session_obj = getattr(delegate, "session", None)
-    target = delegate if session_obj is None else session_obj
-    close_fn = getattr(target, "close", None)
+    seen = set() if _seen is None else _seen
+    obj_id = id(obj)
+    if obj_id in seen:
+        return
+    seen.add(obj_id)
+
+    delegate = _safe_getattr(obj, "_delegate")
+    if delegate is not None:
+        close_recursively(delegate, seen)
+        try:
+            setattr(obj, "_delegate", None)
+        except Exception:
+            pass
+
+    session_obj = _safe_getattr(obj, "session")
+    if session_obj is not None and session_obj is not obj:
+        close_recursively(session_obj, seen)
+
+    close_fn = _safe_getattr(obj, "close")
     if callable(close_fn):
-        close_fn()
+        try:
+            close_fn()
+        except Exception:
+            pass
 
 
 class LazyEnglishReader:
@@ -47,8 +77,10 @@ class LazyEnglishReader:
         return self._ensure_loaded().read(crop)
 
     def close(self) -> None:
-        _close_delegate(self._delegate)
+        delegate = self._delegate
         self._delegate = None
+        if delegate is not None:
+            close_recursively(delegate)
 
 
 class LazyTableModel:
@@ -68,5 +100,7 @@ class LazyTableModel:
         return self._ensure_loaded().cells(gray, box)
 
     def close(self) -> None:
-        _close_delegate(self._delegate)
+        delegate = self._delegate
         self._delegate = None
+        if delegate is not None:
+            close_recursively(delegate)

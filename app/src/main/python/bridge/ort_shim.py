@@ -144,3 +144,16 @@ class InferenceSession:
         if not self._closed:
             self._closed = True
             self._bridge.closeSession(self._session_id)
+
+    def __del__(self) -> None:
+        if getattr(self, "_closed", True):
+            return
+        bridge = getattr(self, "_bridge", None)
+        session_id = getattr(self, "_session_id", None)
+        self._closed = True
+        if bridge is None or session_id is None:
+            return
+        try:
+            bridge.closeSession(session_id)
+        except (AttributeError, RuntimeError):
+            pass

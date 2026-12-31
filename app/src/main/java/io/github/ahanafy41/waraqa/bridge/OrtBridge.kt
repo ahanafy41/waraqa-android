@@ -18,7 +18,7 @@ class OrtBridge(private val memoryGuard: MemoryGuard, private val codec: OrtTens
     private var configuredIntraOpThreads: Int = 0
     private var activeProviderMode: ExecutionProviderMode = ExecutionProviderMode.CPU_MLAS
     val stageTimer: OrtStageTimer = OrtStageTimer()
-    val mnnBridge: MnnBridge = MnnBridge(stageTimer)
+    val mnnBridge: MnnBridge = MnnBridge(stageTimer, codec, registryLock)
     @Volatile var activePolicy: MemoryPolicy = MemoryPolicy.AUTO
 
     fun applyThreadConfig(threads: Int) = applyEngineConfig(threads, activeProviderMode)
